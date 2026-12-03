@@ -6,6 +6,14 @@ A vocabulary study app for keeping words in context. Build your collection, prac
 
 **Android Personal 0.6.2 · Under active development**
 
+## Screenshots
+
+| Decks | Study | Add a word |
+| --- | --- | --- |
+| <img src="art/mobile-decks.png" width="230" alt="Real Memory Loop Personal Android screen showing English decks and daily study counts"> | <img src="art/mobile-study.png" width="230" alt="Real Memory Loop Personal Android study screen showing the answer, pronunciation and Again, Good and Easy rating buttons"> | <img src="art/mobile-add-word.png" width="230" alt="Real Memory Loop Personal Android form for adding a word with optional own-key AI assistance"> |
+
+Unedited captures from Memory Loop Personal 0.6.2 in an Android emulator, using the English interface and a separate sample collection. No personal collection or provider key is shown.
+
 ## What you can do
 
 - Keep decks, notes, images and review history in a local collection folder on your Android device.
