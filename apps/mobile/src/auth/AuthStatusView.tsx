@@ -8,14 +8,14 @@ import { spacing } from "../ui/theme";
 export function AuthLoadingView() {
   const t = useMessages();
   return (
-    <Screen title="Memory Loop" description={t("restoring_sign_in_de6f79")}>
+    <Screen title="Memory Loop" description={"Opening your collection"}>
       <View
         accessible
         accessibilityRole="progressbar"
         style={{ alignItems: "center", gap: spacing.md, padding: spacing.xl }}
       >
         <ActivityIndicator />
-        <AppText muted>{t("checking_the_saved_session_5dd2bb")}</AppText>
+        <AppText muted>{"Reading the local collection"}</AppText>
       </View>
     </Screen>
   );
@@ -24,10 +24,10 @@ export function AuthLoadingView() {
 export function AuthUnavailableView({ retry }: { retry: () => void }) {
   const t = useMessages();
   return (
-    <Screen title={t("could_not_verify_sign_in_d3495f")}>
+    <Screen title={"Could not open the collection"}>
       <ErrorState
         onRetry={retry}
-        message={t("check_the_server_connection_and_try_again_fd4412")}
+        message={"Check access to your collection folder and try again."}
       />
     </Screen>
   );

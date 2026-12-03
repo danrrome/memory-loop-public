@@ -13,7 +13,7 @@ import {
 } from "react-native-safe-area-context";
 import { Screen } from "../src/ui/Screen";
 import { ErrorState } from "../src/ui/ErrorState";
-import { ServerConnection } from "../src/api/ServerConnection";
+
 import { AuthSessionProvider } from "../src/auth/AuthSessionProvider";
 import { useAuthSession } from "../src/auth/AuthSessionProvider";
 import { RolloutProvider, useRollout } from "../src/product/RolloutProvider";
@@ -24,12 +24,12 @@ function AppNavigation() {
   const signedIn = auth.status === "signed-in" || auth.status === "offline";
   return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.page } }}>
     <Stack.Screen name="index" />
-    <Stack.Protected guard={rollout.needsPreparation}><Stack.Screen name="preparing" /></Stack.Protected>
+
     <Stack.Protected guard={!signedIn || rollout.collectionReady}>
-      <Stack.Screen name="(tabs)" /><Stack.Screen name="onboarding" />
-      <Stack.Screen name="cards" /><Stack.Screen name="decks" /><Stack.Screen name="jobs" />
-      <Stack.Screen name="notes" /><Stack.Screen name="settings" /><Stack.Screen name="starter" />
-      <Stack.Screen name="study" /><Stack.Screen name="component-preview" />
+      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="cards" /><Stack.Screen name="decks" />
+      <Stack.Screen name="notes" /><Stack.Screen name="settings" />
+      <Stack.Screen name="study" />
     </Stack.Protected>
   </Stack>;
 }
@@ -61,10 +61,10 @@ export default function RootLayout() {
           <RolloutProvider>
           <DecksProvider>
             <AccountRefresh />
-            <ServerConnection>
+
               <StatusBar style="light" />
               <AppNavigation />
-            </ServerConnection>
+
           </DecksProvider>
           </RolloutProvider>
         </AuthSessionProvider>

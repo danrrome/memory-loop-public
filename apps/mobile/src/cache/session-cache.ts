@@ -1,5 +1,5 @@
 import { isProfile, type ProductProfile } from "../auth/session-api";
-import type { AuthStorage } from "../auth/supabase";
+import type { AuthStorage } from "../auth/storage-types";
 import type { OwnerCache } from "./owner-cache";
 export interface SessionCache {
   remember(token: string, profile: ProductProfile): Promise<void>;

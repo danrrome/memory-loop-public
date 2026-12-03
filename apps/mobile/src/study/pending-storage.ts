@@ -1,4 +1,4 @@
-import type { AuthStorage } from "../auth/supabase";
+import type { AuthStorage } from "../auth/storage-types";
 import {
   isPending,
   type PendingReview,

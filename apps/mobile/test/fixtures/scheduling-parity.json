@@ -1,0 +1,1082 @@
+[
+  {
+    "zone": "Europe/London",
+    "retention": 0.85,
+    "state": 0,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 0.212,
+    "difficulty": 6.4133
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.85,
+    "state": 0,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 2.3065,
+    "difficulty": 2.11810397
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.85,
+    "state": 0,
+    "rating": 4,
+    "due": "2026-11-09T00:00:00.000Z",
+    "stability": 8.2956,
+    "difficulty": 1
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.85,
+    "state": 1,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.85,
+    "state": 1,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.85,
+    "state": 1,
+    "rating": 4,
+    "due": "2026-11-27T00:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.85,
+    "state": 2,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.85,
+    "state": 2,
+    "rating": 3,
+    "due": "2026-11-18T00:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.85,
+    "state": 2,
+    "rating": 4,
+    "due": "2026-11-27T00:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.85,
+    "state": 3,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.85,
+    "state": 3,
+    "rating": 3,
+    "due": "2026-11-18T00:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.85,
+    "state": 3,
+    "rating": 4,
+    "due": "2026-11-27T00:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.875,
+    "state": 0,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 0.212,
+    "difficulty": 6.4133
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.875,
+    "state": 0,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 2.3065,
+    "difficulty": 2.11810397
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.875,
+    "state": 0,
+    "rating": 4,
+    "due": "2026-11-05T00:00:00.000Z",
+    "stability": 8.2956,
+    "difficulty": 1
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.875,
+    "state": 1,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.875,
+    "state": 1,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.875,
+    "state": 1,
+    "rating": 4,
+    "due": "2026-11-18T00:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.875,
+    "state": 2,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.875,
+    "state": 2,
+    "rating": 3,
+    "due": "2026-11-11T00:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.875,
+    "state": 2,
+    "rating": 4,
+    "due": "2026-11-18T00:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.875,
+    "state": 3,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.875,
+    "state": 3,
+    "rating": 3,
+    "due": "2026-11-11T00:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.875,
+    "state": 3,
+    "rating": 4,
+    "due": "2026-11-18T00:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.9,
+    "state": 0,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 0.212,
+    "difficulty": 6.4133
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.9,
+    "state": 0,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 2.3065,
+    "difficulty": 2.11810397
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.9,
+    "state": 0,
+    "rating": 4,
+    "due": "2026-11-01T00:00:00.000Z",
+    "stability": 8.2956,
+    "difficulty": 1
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.9,
+    "state": 1,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.9,
+    "state": 1,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.9,
+    "state": 1,
+    "rating": 4,
+    "due": "2026-11-10T00:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.9,
+    "state": 2,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.9,
+    "state": 2,
+    "rating": 3,
+    "due": "2026-11-06T00:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.9,
+    "state": 2,
+    "rating": 4,
+    "due": "2026-11-10T00:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.9,
+    "state": 3,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.9,
+    "state": 3,
+    "rating": 3,
+    "due": "2026-11-06T00:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.9,
+    "state": 3,
+    "rating": 4,
+    "due": "2026-11-10T00:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.925,
+    "state": 0,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 0.212,
+    "difficulty": 6.4133
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.925,
+    "state": 0,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 2.3065,
+    "difficulty": 2.11810397
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.925,
+    "state": 0,
+    "rating": 4,
+    "due": "2026-10-30T00:00:00.000Z",
+    "stability": 8.2956,
+    "difficulty": 1
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.925,
+    "state": 1,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.925,
+    "state": 1,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.925,
+    "state": 1,
+    "rating": 4,
+    "due": "2026-11-05T00:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.925,
+    "state": 2,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.925,
+    "state": 2,
+    "rating": 3,
+    "due": "2026-11-01T00:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.925,
+    "state": 2,
+    "rating": 4,
+    "due": "2026-11-05T00:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.925,
+    "state": 3,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.925,
+    "state": 3,
+    "rating": 3,
+    "due": "2026-11-01T00:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.925,
+    "state": 3,
+    "rating": 4,
+    "due": "2026-11-05T00:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.95,
+    "state": 0,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 0.212,
+    "difficulty": 6.4133
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.95,
+    "state": 0,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 2.3065,
+    "difficulty": 2.11810397
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.95,
+    "state": 0,
+    "rating": 4,
+    "due": "2026-10-27T00:00:00.000Z",
+    "stability": 8.2956,
+    "difficulty": 1
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.95,
+    "state": 1,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.95,
+    "state": 1,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.95,
+    "state": 1,
+    "rating": 4,
+    "due": "2026-10-31T00:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.95,
+    "state": 2,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.95,
+    "state": 2,
+    "rating": 3,
+    "due": "2026-10-30T00:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.95,
+    "state": 2,
+    "rating": 4,
+    "due": "2026-10-31T00:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.95,
+    "state": 3,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.95,
+    "state": 3,
+    "rating": 3,
+    "due": "2026-10-29T00:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Europe/London",
+    "retention": 0.95,
+    "state": 3,
+    "rating": 4,
+    "due": "2026-10-31T00:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.85,
+    "state": 0,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 0.212,
+    "difficulty": 6.4133
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.85,
+    "state": 0,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 2.3065,
+    "difficulty": 2.11810397
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.85,
+    "state": 0,
+    "rating": 4,
+    "due": "2026-11-08T15:00:00.000Z",
+    "stability": 8.2956,
+    "difficulty": 1
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.85,
+    "state": 1,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.85,
+    "state": 1,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.85,
+    "state": 1,
+    "rating": 4,
+    "due": "2026-11-26T15:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.85,
+    "state": 2,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.85,
+    "state": 2,
+    "rating": 3,
+    "due": "2026-11-17T15:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.85,
+    "state": 2,
+    "rating": 4,
+    "due": "2026-11-26T15:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.85,
+    "state": 3,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.85,
+    "state": 3,
+    "rating": 3,
+    "due": "2026-11-17T15:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.85,
+    "state": 3,
+    "rating": 4,
+    "due": "2026-11-26T15:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.875,
+    "state": 0,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 0.212,
+    "difficulty": 6.4133
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.875,
+    "state": 0,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 2.3065,
+    "difficulty": 2.11810397
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.875,
+    "state": 0,
+    "rating": 4,
+    "due": "2026-11-04T15:00:00.000Z",
+    "stability": 8.2956,
+    "difficulty": 1
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.875,
+    "state": 1,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.875,
+    "state": 1,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.875,
+    "state": 1,
+    "rating": 4,
+    "due": "2026-11-17T15:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.875,
+    "state": 2,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.875,
+    "state": 2,
+    "rating": 3,
+    "due": "2026-11-10T15:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.875,
+    "state": 2,
+    "rating": 4,
+    "due": "2026-11-17T15:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.875,
+    "state": 3,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.875,
+    "state": 3,
+    "rating": 3,
+    "due": "2026-11-10T15:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.875,
+    "state": 3,
+    "rating": 4,
+    "due": "2026-11-17T15:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.9,
+    "state": 0,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 0.212,
+    "difficulty": 6.4133
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.9,
+    "state": 0,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 2.3065,
+    "difficulty": 2.11810397
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.9,
+    "state": 0,
+    "rating": 4,
+    "due": "2026-10-31T15:00:00.000Z",
+    "stability": 8.2956,
+    "difficulty": 1
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.9,
+    "state": 1,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.9,
+    "state": 1,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.9,
+    "state": 1,
+    "rating": 4,
+    "due": "2026-11-09T15:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.9,
+    "state": 2,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.9,
+    "state": 2,
+    "rating": 3,
+    "due": "2026-11-05T15:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.9,
+    "state": 2,
+    "rating": 4,
+    "due": "2026-11-09T15:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.9,
+    "state": 3,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.9,
+    "state": 3,
+    "rating": 3,
+    "due": "2026-11-05T15:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.9,
+    "state": 3,
+    "rating": 4,
+    "due": "2026-11-09T15:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.925,
+    "state": 0,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 0.212,
+    "difficulty": 6.4133
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.925,
+    "state": 0,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 2.3065,
+    "difficulty": 2.11810397
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.925,
+    "state": 0,
+    "rating": 4,
+    "due": "2026-10-29T15:00:00.000Z",
+    "stability": 8.2956,
+    "difficulty": 1
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.925,
+    "state": 1,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.925,
+    "state": 1,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.925,
+    "state": 1,
+    "rating": 4,
+    "due": "2026-11-04T15:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.925,
+    "state": 2,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.925,
+    "state": 2,
+    "rating": 3,
+    "due": "2026-10-31T15:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.925,
+    "state": 2,
+    "rating": 4,
+    "due": "2026-11-04T15:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.925,
+    "state": 3,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.925,
+    "state": 3,
+    "rating": 3,
+    "due": "2026-10-31T15:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.925,
+    "state": 3,
+    "rating": 4,
+    "due": "2026-11-04T15:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.95,
+    "state": 0,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 0.212,
+    "difficulty": 6.4133
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.95,
+    "state": 0,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 2.3065,
+    "difficulty": 2.11810397
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.95,
+    "state": 0,
+    "rating": 4,
+    "due": "2026-10-26T15:00:00.000Z",
+    "stability": 8.2956,
+    "difficulty": 1
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.95,
+    "state": 1,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.95,
+    "state": 1,
+    "rating": 3,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.95,
+    "state": 1,
+    "rating": 4,
+    "due": "2026-10-30T15:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.95,
+    "state": 2,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.95,
+    "state": 2,
+    "rating": 3,
+    "due": "2026-10-29T15:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.95,
+    "state": 2,
+    "rating": 4,
+    "due": "2026-10-30T15:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.95,
+    "state": 3,
+    "rating": 1,
+    "due": "2026-10-25T00:40:00.000Z",
+    "stability": 1.10990227,
+    "difficulty": 8.34176237
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.95,
+    "state": 3,
+    "rating": 3,
+    "due": "2026-10-28T15:00:00.000Z",
+    "stability": 13.91778284,
+    "difficulty": 4.99022837
+  },
+  {
+    "zone": "Asia/Tokyo",
+    "retention": 0.95,
+    "state": 3,
+    "rating": 4,
+    "due": "2026-10-30T15:00:00.000Z",
+    "stability": 19.08341547,
+    "difficulty": 3.31446137
+  }
+]

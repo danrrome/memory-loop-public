@@ -21,7 +21,7 @@ Download [Memory Loop Personal 0.6.2](https://github.com/danrrome/memory-loop-pu
 
 Choose a local collection folder when first opening the app. Create a deck, add a note and start studying. Personal does not require a REImproved server account. Keep an independent backup of the complete collection folder, including its media; deleting the folder deletes that collection.
 
-Install a compatible signed update over an earlier Personal version to keep your settings and collection access. Service is a separate edition and uses a server collection.
+Install a compatible signed update over an earlier Personal version to keep your settings and collection access.
 
 ## Use your own OpenAI key
 
@@ -37,7 +37,7 @@ Requests go directly to OpenAI, require internet access and are billed to your O
 
 Personal 0.6.2 includes local collections, folder recovery, offline study and own-key English note assistance. New image and speech generation, extension capture import and local Personal statistics are not included in this version. The optional server WordNet database is not bundled with Personal.
 
-The repository also includes source for the Service edition and browser extensions. Personal is the downloadable own-key edition described here. Features and compatibility continue to evolve during active development.
+This repository contains the installable Personal application and the shared modules it uses. No REImproved server, hosted account or server configuration is required. Features and compatibility continue to evolve during active development.
 
 ## Part of REImproved
 

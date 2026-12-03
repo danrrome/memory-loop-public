@@ -9,36 +9,10 @@ module.exports = ({ config }) => {
   if (process.env.EXPO_PUBLIC_APP_VARIANT && process.env.EXPO_PUBLIC_APP_VARIANT !== environment) throw new Error('App variants must match.');
   const variant = variants[environment];
   if (!variant) throw new Error('APP_VARIANT must be development, preview or production.');
-  const edition = process.env.APP_EDITION || 'service';
-  if (!['personal', 'service'].includes(edition)) throw new Error('APP_EDITION must be personal or service.');
-  const personal = edition === 'personal';
-  const appId = personal ? variant.id + '.personal' : variant.id;
-  const apiBaseUrl = personal ? null : process.env.EXPO_PUBLIC_API_URL || null;
-  const supabaseUrl = personal ? null : process.env.EXPO_PUBLIC_SUPABASE_URL || null;
-  const supabasePublishableKey = personal ? null : process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || null;
-  if (Boolean(supabaseUrl) !== Boolean(supabasePublishableKey)) {
-    throw new Error('Supabase URL and publishable key must be configured together.');
-  }
-  if (supabaseUrl) {
-    const url = new URL(supabaseUrl);
-    const local = /^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|\[::1\])$/.test(url.hostname);
-    const invalidProtocol = environment === 'production'
-      ? url.protocol !== 'https:'
-      : url.protocol !== 'https:' && !(url.protocol === 'http:' && local);
-    if (url.username || url.password || url.search || url.hash || !['', '/'].includes(url.pathname) ||
-        invalidProtocol || !/^sb_publishable_[A-Za-z0-9_-]{8,}$/.test(supabasePublishableKey)) {
-      throw new Error('Supabase Auth configuration must use a clean URL and a publishable key.');
-    }
-  }
-  if (environment === 'production' && !personal) {
-    if (!apiBaseUrl) throw new Error('EXPO_PUBLIC_API_URL is required for a production build.');
-    if (!supabaseUrl) throw new Error('EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY are required for a production build.');
-    const url = new URL(apiBaseUrl);
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
-        url.pathname.replace(/\/+$/, '') !== '/api/v1') {
-      throw new Error('Production API configuration must be a clean HTTPS /api/v1 address.');
-    }
-  }
+  const edition = 'personal';
+  const personal = true;
+  const appId = variant.id + '.personal';
+  const apiBaseUrl = null, supabaseUrl = null, supabasePublishableKey = null;
   const projectId = process.env.MEMORY_LOOP_EAS_PROJECT_ID;
   if (projectId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId)) {
     throw new Error('Invalid EAS project identifier.');

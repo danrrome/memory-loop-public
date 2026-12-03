@@ -1,3 +1,4 @@
+import {readFileSync} from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -178,34 +179,31 @@ test("Personal rejects foreign owners and keeps display-only previews from chang
   } finally { f.close(); }
 });
 
-test("calendar scheduling matches Service at DST changes and all five retention choices", async () => {
-  // Import the production pure scheduler at runtime, not an imitation of it.
-  const source = "../../../src/product/study-scheduler.mjs";
-  const { applyProductRating } = await import(source);
+test("calendar scheduling preserves the recorded DST and retention behavior", async () => {
+  const expected = JSON.parse(readFileSync(new URL("./fixtures/scheduling-parity.json", import.meta.url), "utf8"));
   for (const zone of ["Europe/London", "Asia/Tokyo"]) for (const retention of [0.85, 0.875, 0.9, 0.925, 0.95]) for (const state of [0, 1, 2, 3]) {
     const at = new Date("2026-10-25T00:30:00Z"), memory = { ...freshMemory(at), state, stability: state ? 8 : 0, difficulty: state ? 5 : 0, reps: state ? 4 : 0, last_review: state ? "2026-10-22T23:30:00Z" : undefined };
     const p = { ...await profileForTest(), study_time_zone: zone, request_retention: retention };
     for (const rating of [1, 3, 4] as const) {
       const local = schedule(memory, rating, at, p);
-      const server = applyProductRating(memory, rating, at, { time_zone: zone, again_delay_minutes: 10, parameters: { request_retention: retention } }).card;
-      assert.equal(local.due, server.due.toISOString()); assert.equal(local.stability, server.stability); assert.equal(local.difficulty, server.difficulty);
+      const server = expected.find((row: any) => row.zone === zone && row.retention === retention && row.state === state && row.rating === rating);
+      assert.equal(local.due, server.due); assert.equal(local.stability, server.stability); assert.equal(local.difficulty, server.difficulty);
     }
   }
   assert.equal(dateKey(nextDay(new Date("2026-03-28T23:00:00Z"), 2, "Europe/London"), "Europe/London"), "2026-03-30");
 });
 async function profileForTest() { const { initialProfile } = await import("../src/personal/collection"); return initialProfile; }
 
-test("manual English templates keep Service's block order, photo sides, IPA and Movie-only question source", async () => {
-  const source = "../../../src/product/presentation.mjs";
-  const { buildPresentation } = await import(source);
+test("manual English templates preserve recorded block order, photo sides and source placement", async () => {
+  const expected = JSON.parse(readFileSync(new URL("./fixtures/presentation-parity.json", import.meta.url), "utf8"));
   const fields = { word: "glow", sentence: "The stars glow at night.", meaning_en: "To give light", meaning_ru: "Светиться", HintEN: "To give light", transcription: "/ɡləʊ/", extra: "A steady light.", source: "The Film", synonyms: "shine" };
   const imageId = randomUUID();
   const n: Note = { id: "1", version: 1, deck_id: "1", note_type: "english_context", fields, media: [] };
   for (const path of ["English::Movies::Film", "English::IELTS"]) for (const ord of [0, 1, 2, 3]) {
     const local = localPresentation({ id: "1", version: 1, ord }, n, path, [{ type: "image", asset_id: imageId, mime_type: "image/png" }]);
-    const server = buildPresentation({ id: 1, version: 1, template_ord: ord }, { ...fields, version: 1, note_type: "english_context", fields_json: JSON.stringify(fields), presentation_deck_path: path }, [{ id: imageId, kind: "image", mime_type: "image/png", path: imageId }]);
-    for (const side of ["front", "back"] as const) assert.deepEqual(local[side].blocks.map(b => b.role), server[side].blocks.map((b: any) => b.role));
-    if (ord === 3) assert.equal(local.typing!.answer, server.typing.answer);
+    const server = expected.find((row: any) => row.path === path && row.ord === ord);
+    for (const side of ["front", "back"] as const) assert.deepEqual(local[side].blocks.map(b => b.role), server[side]);
+    if (ord === 3) assert.equal(local.typing!.answer, server.answer);
   }
 });
 
