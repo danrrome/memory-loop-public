@@ -10,7 +10,7 @@ A vocabulary study app for keeping words in context. Build your collection, prac
 
 | Decks | Study | Add a word |
 | --- | --- | --- |
-| <img src="art/mobile-decks.png" width="230" alt="Real Memory Loop Personal Android screen showing English decks and daily study counts"> | <img src="art/mobile-study.png" width="230" alt="Real Memory Loop Personal Android study screen showing a cloze card with a puddle illustration and the Show answer button"> | <img src="art/mobile-add-word.png" width="230" alt="Real Memory Loop Personal Android form for adding a word with optional own-key AI assistance"> |
+| <img src="art/mobile-decks.png" width="230" alt="Real Memory Loop Personal Android screen showing English decks and daily study counts"> | <img src="art/mobile-study-photo.png" width="230" alt="Real Memory Loop Personal Android study screen showing a cloze card with an original photorealistic puddle illustration and the Show answer button"> | <img src="art/mobile-add-word.png" width="230" alt="Real Memory Loop Personal Android form for adding a word with optional own-key AI assistance"> |
 
 Unedited captures from Memory Loop Personal 0.6.2 in an Android emulator, using the English interface and a separate sample collection. No personal collection or provider key is shown.
 
