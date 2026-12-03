@@ -1,0 +1,50 @@
+plugins {
+    id "com.android.application"
+}
+
+def localConfig = new Properties()
+def localFile = rootProject.file("config.local.properties")
+if (localFile.exists()) localFile.withInputStream { localConfig.load(it) }
+def serverUrl = (providers.gradleProperty("memoryLoopServerUrl").orNull
+    ?: localConfig.getProperty("memoryLoopServerUrl", "https://example.invalid/")).toString()
+def serverUri = new URI(serverUrl)
+if (serverUri.scheme != "https" || !serverUri.host || serverUri.rawUserInfo ||
+    !(serverUri.path in ["", "/"]) || serverUri.query || serverUri.fragment) {
+    throw new GradleException("memoryLoopServerUrl must be an HTTPS origin without credentials or path")
+}
+
+android {
+    namespace "io.memoryloop.app"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId (providers.gradleProperty("memoryLoopApplicationId").orNull
+            ?: localConfig.getProperty("memoryLoopApplicationId", "io.memoryloop.app"))
+        buildConfigField "String", "SERVER_URL", groovy.json.JsonOutput.toJson(serverUrl)
+        minSdk 23
+        targetSdk 35
+        versionCode 8
+        versionName "1.1.0"
+    }
+
+    buildFeatures { buildConfig true }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.debug
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError true
+        checkReleaseBuilds true
+        disable "AndroidGradlePluginVersion"
+    }
+}

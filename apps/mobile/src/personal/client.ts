@@ -1,0 +1,28 @@
+import { AuthenticatedClient, ProductApiFailure, type MutationIntent } from "../api/authenticated-client";
+import { LocalCollection, localOwner } from "./collection";
+
+// Reuse the existing typed screens and study controller. All public operations
+// below terminate in SQLite; the defensive fetcher also rejects any accidental
+// call to an inherited server-only feature.
+export class PersonalClient extends AuthenticatedClient {
+  constructor(readonly collection: LocalCollection) {
+    super("", null!, async () => { throw new ProductApiFailure("FORBIDDEN"); });
+  }
+  override canWrite(owner?: string) { return owner === undefined || owner === localOwner; }
+  override async request<T>(owner: string, path: string, validate: (value: unknown) => value is T, intent?: MutationIntent, options: Parameters<AuthenticatedClient["request"]>[4] = {}): Promise<T> {
+    if (owner !== localOwner) throw new ProductApiFailure("FORBIDDEN");
+    if (options?.signal?.aborted) throw new ProductApiFailure("CANCELLED");
+    const result = await this.collection.request(path, intent, options?.upload ? { bytes: options.upload, mime: options.uploadMime || "application/zip" } : undefined);
+    if (result !== undefined && !validate(result)) throw new ProductApiFailure("INVALID_RESPONSE", Boolean(intent));
+    return result as T;
+  }
+  override async read<T>(owner: string, path: string, validate: (value: unknown) => value is T, options: Parameters<AuthenticatedClient["read"]>[3] = {}) {
+    return this.request(owner, path, validate, undefined, options);
+  }
+  override async download(owner: string, asset: { asset_id: string; mime_type: string }, signal?: AbortSignal) {
+    if (owner !== localOwner) throw new ProductApiFailure("FORBIDDEN");
+    if (signal?.aborted) throw new ProductApiFailure("CANCELLED");
+    return this.collection.download(asset.asset_id, asset.mime_type);
+  }
+  override async receiveExport(): Promise<void> { throw new ProductApiFailure("FORBIDDEN"); }
+}

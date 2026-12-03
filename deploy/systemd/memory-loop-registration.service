@@ -1,0 +1,35 @@
+[Unit]
+Description=Memory Loop closed account registration
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+User=memory-loop-registration
+RuntimeDirectory=memory-loop-registration
+RuntimeDirectoryMode=0700
+BindReadOnlyPaths=/opt/memory-loop-registration/src:/run/memory-loop-registration/src
+BindReadOnlyPaths=/opt/memory-loop-registration/public:/run/memory-loop-registration/public
+WorkingDirectory=/run/memory-loop-registration
+EnvironmentFile=/etc/memory-loop-registration.env
+ExecStart=/usr/local/bin/node /run/memory-loop-registration/src/product/auth/registration-server.mjs
+Restart=on-failure
+RestartSec=3
+StateDirectory=memory-loop-registration
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=192M
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

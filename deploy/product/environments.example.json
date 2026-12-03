@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "staging": { "hostname": "preview.example.com" },
+  "production": { "hostname": "app.example.com" }
+}

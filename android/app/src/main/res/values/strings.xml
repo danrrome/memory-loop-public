@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Memory Loop</string>
+    <string name="login_title">Вход в Memory Loop</string>
+    <string name="login_message">Введите данные от защищённого сайта. Пароль будет зашифрован хранилищем Android.</string>
+    <string name="login_retry_message">Логин или пароль не подошёл. Введите данные ещё раз.</string>
+    <string name="login_username">Логин</string>
+    <string name="default_username"></string>
+    <string name="login_password">Пароль</string>
+    <string name="login_action">Войти</string>
+    <string name="cancel_action">Отмена</string>
+    <string name="login_required">Введите логин и пароль.</string>
+    <string name="network_error">Не удалось подключиться к серверу. Проверьте интернет и обновите страницу.</string>
+    <string name="ssl_error">Безопасное HTTPS-соединение не прошло проверку.</string>
+</resources>

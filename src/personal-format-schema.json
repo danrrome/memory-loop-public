@@ -1,0 +1,63 @@
+{
+  "format": "memory-loop-personal-sqlite-schema",
+  "version": 1,
+  "application_id": 1296846897,
+  "user_version": 2,
+  "definitions": [
+    {
+      "type": "table",
+      "name": "_library_private",
+      "sql": "CREATE TABLE _library_private(key TEXT PRIMARY KEY,value TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "cards",
+      "sql": "CREATE TABLE cards(id INTEGER PRIMARY KEY AUTOINCREMENT,note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,version INTEGER NOT NULL DEFAULT 1,ord INTEGER NOT NULL,state INTEGER NOT NULL,due TEXT NOT NULL,memory TEXT NOT NULL,UNIQUE(note_id,ord))"
+    },
+    {
+      "type": "table",
+      "name": "decks",
+      "sql": "CREATE TABLE decks(id INTEGER PRIMARY KEY AUTOINCREMENT,path TEXT NOT NULL COLLATE NOCASE UNIQUE,version INTEGER NOT NULL DEFAULT 1,daily_new_limit INTEGER NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "events",
+      "sql": "CREATE TABLE events(id TEXT PRIMARY KEY,card_id INTEGER NOT NULL,note_id INTEGER NOT NULL,deck_id INTEGER NOT NULL,day TEXT NOT NULL,state_before INTEGER NOT NULL,rating INTEGER NOT NULL,at TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}')"
+    },
+    {
+      "type": "table",
+      "name": "media",
+      "sql": "CREATE TABLE media(id TEXT PRIMARY KEY,mime TEXT NOT NULL, file_name TEXT, sha256 TEXT, byte_size INTEGER, source_path TEXT, provenance TEXT NOT NULL DEFAULT '{}')"
+    },
+    {
+      "type": "table",
+      "name": "metadata",
+      "sql": "CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "notes",
+      "sql": "CREATE TABLE notes(id INTEGER PRIMARY KEY AUTOINCREMENT,deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,version INTEGER NOT NULL DEFAULT 1,note_type TEXT NOT NULL,fields TEXT NOT NULL,word TEXT NOT NULL,media TEXT NOT NULL DEFAULT '[]', rendering TEXT NOT NULL DEFAULT '{}', source_guid TEXT)"
+    },
+    {
+      "type": "table",
+      "name": "receipts",
+      "sql": "CREATE TABLE receipts(key TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,value TEXT NOT NULL)"
+    },
+    {
+      "type": "index",
+      "name": "cards_due",
+      "sql": "CREATE INDEX cards_due ON cards(state,due)"
+    },
+    {
+      "type": "index",
+      "name": "events_day",
+      "sql": "CREATE INDEX events_day ON events(day,note_id,card_id)"
+    },
+    {
+      "type": "index",
+      "name": "notes_deck",
+      "sql": "CREATE INDEX notes_deck ON notes(deck_id)"
+    }
+  ]
+}

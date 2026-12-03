@@ -1,0 +1,1 @@
+export function personalPresentationNote(fields: Record<string, string>, noteType: string, version: number, deckPath: string, study?: Record<string, string>): { version: number; note_type: string; [field: string]: unknown };

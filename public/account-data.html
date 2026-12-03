@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Memory Loop — данные и удаление аккаунта</title>
+    <link rel="stylesheet" href="/product/privacy.css" />
+    <script src="/product/account-data.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <a href="/">Memory Loop</a>
+      <h1>Данные и удаление аккаунта</h1>
+      <p>
+        Здесь можно скачать свою коллекцию и запросить удаление аккаунта Memory
+        Loop без установленного приложения.
+      </p>
+      <section>
+        <h2>Что произойдёт при удалении</h2>
+        <p>
+          Доступ закроется сразу. Будут удалены профиль, настройки, колоды,
+          заметки, карточки, ответы, статистика и личные файлы. Фоновые задания
+          будут отменены. Отменить запрос нельзя.
+        </p>
+        <p>
+          Резервные копии хранятся до 30 дней. Запись, запрещающая
+          восстановление удалённого аккаунта, хранится 35 дней. Уже скачанные
+          вами файлы остаются у вас.
+          <a href="/privacy">Политика конфиденциальности</a>.
+        </p>
+      </section>
+      <form id="login">
+        <h2>Войти в свой аккаунт</h2>
+        <label
+          >Почта<input
+            id="email"
+            type="email"
+            autocomplete="username"
+            required
+            maxlength="254" /></label
+        ><label
+          >Пароль<input
+            id="password"
+            type="password"
+            autocomplete="current-password"
+            required
+            maxlength="128" /></label
+        ><button>Войти</button>
+      </form>
+      <section id="account" hidden>
+        <h2 id="name"></h2>
+        <h3>Экспорт</h3>
+        <p>
+          ZIP содержит настройки, колоды, заметки, карточки, историю и связанные
+          медиа. Данные записаны в JSON Lines; это не Anki APKG. Готовый архив
+          доступен 24 часа.
+        </p>
+        <button id="export">Создать экспорт</button
+        ><button id="refresh">Обновить статус</button>
+        <p id="jobs"></p>
+        <div id="exports"></div>
+        <section>
+          <h3>Разрешение внешнего ИИ</h3>
+          <p>
+            По вашей команде OpenAI получает слово, нужный контекст и, для
+            выбранного режима расширения, кадр с субтитрами. Это необязательно;
+            ручное добавление и занятия работают без ИИ. Отзыв остановит новые
+            запросы и сохранение ожидающих результатов; ранее переданные
+            материалы отозвать невозможно. Словарный режим может отправлять
+            слово в Wiktionary.
+          </p>
+          <button id="ai">Загружается…</button>
+        </section>
+        <form id="verify">
+          <h3>Подтвердить личность перед удалением</h3>
+          <label
+            >Пароль ещё раз<input
+              id="verify-password"
+              type="password"
+              autocomplete="current-password"
+              required
+              maxlength="128" /></label
+          ><button>Подтвердить личность</button>
+        </form>
+        <form id="remove" hidden>
+          <label
+            >Введите DELETE<input
+              id="confirmation"
+              required
+              autocomplete="off"
+              pattern="DELETE" /></label
+          ><button class="danger">Удалить аккаунт навсегда</button>
+        </form>
+        <button id="logout">Выйти</button>
+      </section>
+      <p id="message" role="status" aria-live="polite"></p>
+    </main>
+  </body>
+</html>

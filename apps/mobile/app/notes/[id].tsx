@@ -1,0 +1,121 @@
+import { isPersonal } from "../../src/personal/edition";
+import {RepairScreenshot} from "../../src/notes/RepairScreenshot";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { GenerateMedia } from "../../src/jobs/GenerateMedia";
+import { useMessages } from "../../src/product/i18n";
+import { useDecks } from "../../src/product/DecksProvider";
+import { useNote } from "../../src/notes/useNote";
+import { templateLabel } from "../../src/notes/types";
+import { Screen } from "../../src/ui/Screen";
+import { AppText } from "../../src/ui/AppText";
+import { AppButton } from "../../src/ui/AppButton";
+import { Panel } from "../../src/ui/Panel";
+import { fieldLabel } from "../../src/notes/fields";
+export default function NoteDetail() {
+  const { id } = useLocalSearchParams<{ id: string }>(),
+    remote = useNote(id),
+    t = useMessages(),
+    router = useRouter(),
+    decks = useDecks();
+  const note = remote.note;
+  return (
+    <Screen title={t("note_aa3c8a")} bottomInset>
+      {note ? (
+        <>
+          <AppText variant="heading">
+            {note.fields.word || note.fields.Expression}
+          </AppText>
+          {!isPersonal ? <RepairScreenshot note={note}/> : null}
+          {!isPersonal && !note.inactive_reason ? <GenerateMedia note={note} /> : null}
+          <AppText muted>
+            {decks.items.find((d) => d.id === note.deck_id)?.path}
+          </AppText>
+          <AppButton
+            label={t("edit_note_ca5bc8")}
+            onPress={() =>
+              router.push({
+                pathname: "/notes/[id]/edit",
+                params: { id: note.id },
+              })
+            }
+          />
+          <AppButton
+            secondary
+            label={t("move_note_14e8e0")}
+            onPress={() =>
+              router.push({
+                pathname: "/notes/[id]/move",
+                params: { id: note.id },
+              })
+            }
+          />
+          <AppButton
+            secondary
+            label={t("delete_note_39c5f3")}
+            onPress={() =>
+              router.push({
+                pathname: "/notes/[id]/delete",
+                params: { id: note.id },
+              })
+            }
+          />
+          <AppText muted>
+            {t("note_changes_apply_to_all_its_cards_preview_does_n_f57af5")}
+          </AppText>
+          {Object.entries(note.display_fields || {})
+            .filter(([, value]) => value)
+            .map(([key, value]) => (
+              <Panel key={key}>
+                <AppText muted variant="caption">
+                  {fieldLabel(key, t)}
+                </AppText>
+                <AppText selectable>{value}</AppText>
+              </Panel>
+            ))}
+          <AppText variant="heading">
+            {t("related_cards_dfab0a")} · {remote.cards.length}
+          </AppText>
+          {remote.cards.map((card) => (
+            <Panel key={card.id}>
+              <AppText>{templateLabel(card.template_ord)}</AppText>
+              <AppButton
+                secondary
+                label={
+                  t("preview_bde9e5") + " " + templateLabel(card.template_ord)
+                }
+                onPress={() =>
+                  router.push({
+                    pathname: "/cards/preview",
+                    params: {
+                      card_id: card.id,
+                      note_id: note.id,
+                      deck_id: note.deck_id,
+                    },
+                  })
+                }
+              />
+            </Panel>
+          ))}
+        </>
+      ) : null}
+      {remote.error ? (
+        <AppText>
+          {remote.error === "NOT_FOUND"
+            ? t("this_note_is_unavailable_e9a7b6")
+            : t("could_not_load_the_note_7f2dfe")}
+        </AppText>
+      ) : null}
+      <AppButton
+        secondary
+        label={t("refresh_6c317d")}
+        loading={remote.busy}
+        onPress={() => void remote.refresh()}
+      />
+      <AppButton
+        secondary
+        label={t("back_to_cards_e1c6cc")}
+        onPress={() => router.replace("/(tabs)/library")}
+      />
+    </Screen>
+  );
+}

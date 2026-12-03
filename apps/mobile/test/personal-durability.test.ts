@@ -1,0 +1,160 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync, backup } from "node:sqlite";
+import { randomUUID, createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, writeFile, readdir, rm, copyFile } from "node:fs/promises";
+import { resolve, join } from "node:path";
+import { initializeLocalSchema, LocalCollection, localOwner } from "../src/personal/collection";
+import { PersonalClient } from "../src/personal/client";
+import { PersonalJournal, JournaledDriver, type ChangeDatabase, type LibraryFiles, type LibraryBlob } from "../src/personal/durability";
+import type { SqlValue } from "../src/cache/store";
+import { isDeck } from "../src/product/decks";
+import { isNote } from "../src/notes/types";
+import { isQueue } from "../src/study/types";
+import { isReceipt } from "../src/study/review-action";
+
+const digest = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
+test("server transfer schema matches the actual Android collection schema", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  try {
+    await initializeLocalSchema({
+      execAsync: async sql => { sqlite.exec(sql); },
+      runAsync: async (sql, ...args) => sqlite.prepare(sql).run(...args),
+      getFirstAsync: async <T>(sql: string, ...args: SqlValue[]) => sqlite.prepare(sql).get(...args) as T || null,
+      getAllAsync: async <T>(sql: string, ...args: SqlValue[]) => sqlite.prepare(sql).all(...args) as T[],
+    });
+    const contract = JSON.parse(await readFile(new URL("../../../src/personal-format-schema.json", import.meta.url), "utf8"));
+    const actual = sqlite.prepare("SELECT type,name,sql FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' AND sql IS NOT NULL ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END,name").all();
+    assert.deepEqual(JSON.parse(JSON.stringify(actual)), contract.definitions);
+    assert.equal(sqlite.prepare("PRAGMA application_id").get()!.application_id, contract.application_id);
+    assert.equal(sqlite.prepare("PRAGMA user_version").get()!.user_version, contract.user_version);
+  } finally { sqlite.close(); }
+});
+async function fixture() {
+  const parent = resolve(import.meta.dirname, "../../../tmp/personal-durability-tests");
+  await mkdir(parent, { recursive: true });
+  const root = await mkdtemp(join(parent, "test-")), folder = join(root, "library"), working = join(root, "working.sqlite");
+  for (const name of ["commits", "snapshots", "media"]) await mkdir(join(folder, name), { recursive: true });
+  let sqlite = new DatabaseSync(working), failBeforePublish = false, failAfterPublish = false, failCommit = false;
+  // These fixtures test real process restart and SQLite recovery order. They
+  // deliberately do not claim to emulate a physical power loss or Android SAF.
+  sqlite.exec("PRAGMA synchronous=OFF");
+  const db: ChangeDatabase = {
+    execAsync: async sql => { if (sql === "COMMIT" && failCommit) { failCommit = false; throw Error("injected commit failure"); } sqlite.exec(sql); },
+    runAsync: async (sql, ...args) => sqlite.prepare(sql).run(...args),
+    getFirstAsync: async <T>(sql: string, ...args: SqlValue[]) => sqlite.prepare(sql).get(...args) as T || null,
+    getAllAsync: async <T>(sql: string, ...args: SqlValue[]) => sqlite.prepare(sql).all(...args) as T[],
+    createSession: async () => { const session = sqlite.createSession(); return { capture: async () => session.changeset(), close: async () => { session.close(); } }; },
+    applyChangeset: async bytes => { assert.equal(sqlite.applyChangeset(bytes), true); },
+    cursor: async () => { const row = sqlite.prepare("SELECT value FROM _library_private WHERE key='state'").get(); return row ? JSON.parse(String(row.value)) : null; },
+    setCursor: async value => { sqlite.prepare("INSERT OR REPLACE INTO _library_private(key,value) VALUES('state',?)").run(JSON.stringify(value)); },
+    hasNotes: async () => !!sqlite.prepare("SELECT id FROM notes LIMIT 1").get(),
+  };
+  const blob = async (kind: string, name: string): Promise<LibraryBlob> => { const bytes = await readFile(join(folder, kind, name)); return { name, sha256: digest(bytes), bytes: bytes.length }; };
+  const files: LibraryFiles = {
+    header: async () => { try { return JSON.parse(await readFile(join(folder, "library.json"), "utf8")); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return null; throw e; } },
+    createHeader: async header => { await writeFile(join(folder, "library.json"), JSON.stringify(header), { flag: "wx" }); },
+    list: async kind => readdir(join(folder, kind)),
+    readJson: async (kind, name) => JSON.parse(await readFile(join(folder, kind, name), "utf8")),
+    publishJson: async (kind, name, value) => {
+      if (kind === "commits" && failBeforePublish) throw Error("injected folder failure");
+      await writeFile(join(folder, kind, name), JSON.stringify(value), { flag: "wx" });
+      if (kind === "commits" && failAfterPublish) { failAfterPublish = false; throw Error("injected lost confirmation"); }
+    },
+    publishChanges: async (name, bytes) => { await writeFile(join(folder, "commits", name), bytes, { flag: "wx" }); return blob("commits", name); },
+    readChanges: async expected => { const bytes = await readFile(join(folder, "commits", expected.name)); assert.equal(bytes.length, expected.bytes); assert.equal(digest(bytes), expected.sha256); return bytes; },
+    saveDatabase: async name => { await backup(sqlite, join(folder, "snapshots", name)); return blob("snapshots", name); },
+    verifyDatabase: async expected => { try { const actual = await blob("snapshots", expected.name); return actual.sha256 === expected.sha256 && actual.bytes === expected.bytes; } catch { return false; } },
+    restoreDatabase: async expected => {
+      assert.equal(await files.verifyDatabase(expected), true);
+      sqlite.close();
+      for (const suffix of ["", "-wal", "-shm"]) await rm(working + suffix, { force: true });
+      await copyFile(join(folder, "snapshots", expected.name), working);
+      sqlite = new DatabaseSync(working); sqlite.exec("PRAGMA synchronous=OFF");
+    },
+    verifyMedia: async () => {
+      for (const row of sqlite.prepare("SELECT * FROM media").all()) {
+        const bytes = await readFile(join(folder, "media", String(row.file_name)));
+        assert.equal(digest(bytes), row.sha256); assert.equal(bytes.length, row.byte_size);
+      }
+    },
+    migratePrivateMedia: async () => {},
+    remove: async (kind, names) => { for (const name of names) await rm(join(folder, kind, name)); },
+    hashText: async text => digest(text), uuid: randomUUID,
+  };
+  async function open() {
+    await initializeLocalSchema(db);
+    const journal = new PersonalJournal(db, files); await journal.open();
+    const api = new PersonalClient(new LocalCollection(new JournaledDriver(db, journal), {
+      write: async (id, bytes) => { const name = id + ".bin"; await writeFile(join(folder, "media", name), bytes); return { file_name: name, sha256: digest(bytes), byte_size: bytes.length }; },
+      read: async id => new Uint8Array(await readFile(join(folder, "media", id + ".bin"))),
+    }, () => new Date("2026-11-29T12:00:00Z")));
+    return api;
+  }
+  return {
+    open, folder, db, sql: () => sqlite,
+    failPublish: (value: boolean) => { failBeforePublish = value; },
+    loseConfirmation: () => { failAfterPublish = true; },
+    failCommitOnce: () => { failCommit = true; },
+    reinstall: async () => { sqlite.close(); for (const suffix of ["", "-wal", "-shm"]) await rm(working + suffix, { force: true }); sqlite = new DatabaseSync(working); return open(); },
+    close: async () => { sqlite.close(); await rm(root, { recursive: true, force: true }); },
+  };
+}
+const createDeck = (api: PersonalClient, name: string, key = randomUUID()) => api.request(localOwner, "/decks", isDeck, { method: "POST", path: "/decks", key, body: { path: name, daily_new_limit: 20 } });
+
+test("selected-folder checkpoint and actual SQLite journal restore the latest grading and media after reinstall", async () => {
+  const f = await fixture();
+  try {
+    let api = await f.open(); const deck = await createDeck(api, "English");
+    const assetId = randomUUID(), bytes = new Uint8Array([137, 80, 78, 71]);
+    const asset = await api.request(localOwner, "/media", (v): v is { id: string; mime_type: string } => !!v && typeof (v as any).id === "string",
+      { key: assetId, method: "POST", path: "/media" }, { upload: bytes, uploadMime: "image/png" });
+    await api.request(localOwner, "/notes", isNote, { method: "POST", path: "/notes", key: randomUUID(), body: {
+      deck_id: deck.id, note_type: "english_context", fields: { word: "glow", sentence: "The stars glow at night.", meaning_ru: "светиться" }, media: [{ id: asset.id, kind: "image", field: "image" }],
+    } });
+    const q = await api.request(localOwner, "/study/next", isQueue), card = q.card!, key = randomUUID();
+    const action = { review_id: key, card_id: card.id, expected_version: card.version, expected_note_version: card.note_version, rating: 1,
+      ...(card.template_key === "english_typing" ? { typing: { give_up: true, answer: "" } } : {}) };
+    const receipt = await api.request(localOwner, "/reviews", isReceipt, { method: "POST", path: "/reviews", key, body: action });
+    api = await f.reinstall();
+    const restored = await api.request(localOwner, "/reviews/" + key, isReceipt);
+    assert.equal(restored.due, receipt.due); assert.equal(restored.card_version, receipt.card_version);
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n, 1);
+    assert.deepEqual(await api.download(localOwner, { asset_id: asset.id, mime_type: asset.mime_type }), bytes);
+    assert.deepEqual(await readdir(join(f.folder, "media")), [asset.id + ".bin"]);
+  } finally { await f.close(); }
+});
+
+test("unavailable external folder rolls back the mutation; an uncertain published receipt replays once", async () => {
+  const f = await fixture();
+  try {
+    const api = await f.open(); f.failPublish(true);
+    await assert.rejects(createDeck(api, "failed")); assert.equal(f.sql().prepare("SELECT count(*) n FROM decks").get()!.n, 0);
+    f.failPublish(false); f.loseConfirmation(); const key = randomUUID();
+    await assert.rejects(createDeck(api, "once", key));
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM decks").get()!.n, 0);
+    const replay = await createDeck(api, "once", key);
+    assert.equal(replay.path, "once"); assert.equal(f.sql().prepare("SELECT count(*) n FROM decks").get()!.n, 1);
+    f.failCommitOnce(); const another = randomUUID();
+    await assert.rejects(createDeck(api, "commit", another));
+    await createDeck(api, "commit", another); assert.equal(f.sql().prepare("SELECT count(*) n FROM decks").get()!.n, 2);
+  } finally { await f.close(); }
+});
+
+test("bounded metadata checkpoints recover through a damaged newest snapshot without copying media", async () => {
+  const f = await fixture();
+  try {
+    let api = await f.open();
+    for (let i = 0; i < 205; i++) await createDeck(api, "deck-" + i);
+    api = await f.reinstall();
+    for (let i = 205; i < 300; i++) await createDeck(api, "deck-" + i);
+    const checkpoints = (await readdir(join(f.folder, "snapshots"))).filter(n => n.endsWith(".json")).sort();
+    assert.equal(checkpoints.length, 2);
+    const newest = JSON.parse(await readFile(join(f.folder, "snapshots", checkpoints.at(-1)!), "utf8"));
+    await writeFile(join(f.folder, "snapshots", newest.database.name), "damaged");
+    api = await f.reinstall();
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM decks").get()!.n, 300);
+    const records = (await readdir(join(f.folder, "commits"))).filter(n => n.endsWith(".json"));
+    assert.ok(records.length <= 200); assert.equal((await readdir(join(f.folder, "media"))).length, 0);
+  } finally { await f.close(); }
+});

@@ -1,0 +1,264 @@
+import {
+  ProductApiFailure,
+  type AuthenticatedClient,
+} from "../api/authenticated-client";
+import {
+  isQueue,
+  studyPath,
+  type StudyQueue,
+  type StudyScope,
+  type Grade,
+} from "./types";
+import {
+  isReceipt,
+  matchesReceipt,
+  reviewAction,
+  type PendingReview,
+  type PendingStore,
+  type ReviewReceipt,
+  type ReviewBody,
+} from "./review-action";
+import type { CardPresentation } from '../cards/types';
+import { isPresentation } from '../cards/validate';
+export type StudyStatus =
+  | "loading"
+  | "front"
+  | "back"
+  | "answered"
+  | "saving"
+  | "uncertain"
+  | "conflict"
+  | "complete"
+  | "error";
+export type StudyState = {
+  status: StudyStatus;
+  queue: StudyQueue | null;
+  pending: PendingReview | null;
+  error: string | null;
+  answered: number;
+  revealedAnswer: CardPresentation | null;
+};
+export class StudyController {
+  private state: StudyState = {
+    status: "loading",
+    queue: null,
+    pending: null,
+    error: null,
+    answered: 0,
+    revealedAnswer: null,
+  };
+  private listeners = new Set<(s: StudyState) => void>();
+  private revision = 0;
+  private active = false;
+  private sending = false;
+  private seen = new Set<string>();
+  constructor(
+    private owner: string,
+    private scope: StudyScope,
+    private api: AuthenticatedClient,
+    private store: PendingStore,
+    private newId: () => string,
+  ) {}
+  snapshot() {
+    return this.state;
+  }
+  subscribe(next: (s: StudyState) => void) {
+    this.listeners.add(next);
+    next(this.state);
+    return () => {
+      this.listeners.delete(next);
+    };
+  }
+  private publish(patch: Partial<StudyState>) {
+    this.state = { ...this.state, ...patch };
+    if (this.active)
+      for (const listener of this.listeners) listener(this.state);
+  }
+  async start() {
+    this.active = true;
+    if (this.sending) return;
+    const revision = ++this.revision;
+    try {
+      const pending = this.state.pending || (await this.store.read(this.owner));
+      if (!this.active || revision !== this.revision) return;
+      if (pending) {
+        this.publish({ pending, queue: null });
+        await this.recover();
+      } else await this.load();
+    } catch {
+      if (this.active && revision === this.revision)
+        this.publish({ status: "error", queue: null, error: "LOCAL_STORAGE" });
+    }
+  }
+  stop() {
+    this.active = false;
+    this.revision++;
+  }
+  async load() {
+    if (this.state.pending || this.sending) return;
+    const revision = ++this.revision;
+    this.publish({ status: "loading", queue: null, error: null, revealedAnswer:null });
+    try {
+      const q = await this.api.request(
+        this.owner,
+        studyPath(this.scope),
+        isQueue,
+      );
+      if (this.active && revision === this.revision)
+        this.publish({ status: q.card ? "front" : "complete", queue: q });
+    } catch (e) {
+      if (this.active && revision === this.revision)
+        this.publish({
+          status: "error",
+          error: e instanceof ProductApiFailure ? e.code : "SERVER",
+        });
+    }
+  }
+  reveal() {
+    if (this.state.status === "front" && this.state.queue?.card?.template_key !== 'english_typing') this.publish({ status: "back" });
+  }
+  async grade(rating: Grade) {
+    return this.submit(rating);
+  }
+  async gradeTyping(answer: string, giveUp: boolean) {
+    return this.submit(giveUp ? 1 : 4, {answer,give_up:giveUp});
+  }
+  private async submit(rating: Grade, typing?: ReviewBody['typing']) {
+    if (
+      this.state.status !== (typing ? "front" : "back") ||
+      !this.state.queue?.card ||
+      this.state.pending ||
+      this.sending
+    )
+      return;
+    if ((this.state.queue.card.template_key === 'english_typing') !== Boolean(typing)) return;
+    if (this.api.canWrite?.() === false) {
+      this.publish({ error: "OFFLINE" });
+      return;
+    }
+    const pending = reviewAction(
+      this.owner,
+      this.scope,
+      this.state.queue.card,
+      rating,
+      this.newId,
+      typing,
+    );
+    this.publish({ status: "saving", pending, error: null });
+    await this.send(true);
+  }
+  private async accept(receipt: ReviewReceipt, pending: PendingReview) {
+    if (!matchesReceipt(receipt, pending))
+      throw new ProductApiFailure("INVALID_RESPONSE", true);
+    if (!this.seen.has(receipt.review_id)) {
+      this.seen.add(receipt.review_id);
+      this.publish({ answered: this.state.answered + 1 });
+    }
+    await this.store.clear(this.owner, pending.body.review_id);
+    if (pending.body.typing?.give_up) {
+      let answer = this.state.queue?.card?.id === receipt.card_id ? this.state.queue.card.presentation : null;
+      if (!answer) {
+        try { answer = await this.api.request(this.owner, '/cards/'+receipt.card_id+'/presentation', isPresentation); }
+        catch { /* The saved answer remains accepted even if details were deleted. */ }
+      }
+      this.publish({pending:null,status:'answered',revealedAnswer:answer,error:null});
+      return;
+    }
+    if (this.active && receipt.next) {
+      this.publish({ pending: null, queue: receipt.next, status: receipt.next.card ? "front" : "complete", revealedAnswer: null, error: null });
+      return;
+    }
+    this.publish({ pending: null, queue: null });
+    if (this.active) await this.load();
+  }
+  private async fail(error: unknown) {
+    const failure =
+      error instanceof ProductApiFailure
+        ? error
+        : new ProductApiFailure("LOCAL_STORAGE", true);
+    if (!failure.uncertain && failure.code === 'WRONG_ANSWER') {
+      await this.store.clear(this.owner,this.state.pending?.body.review_id);
+      this.publish({pending:null,status:'front',error:'WRONG_ANSWER'});
+      return;
+    }
+    if (
+      !failure.uncertain &&
+      [
+        "STALE_VERSION",
+        "CONFLICT",
+        "IDEMPOTENCY_CONFLICT",
+        "NOT_FOUND",
+        "INVALID_REQUEST",
+        "FORBIDDEN",
+      ].includes(failure.code)
+    ) {
+      try {
+        await this.store.clear(this.owner, this.state.pending?.body.review_id);
+        this.publish({
+          status: "conflict",
+          pending: null,
+          queue: null,
+          error: failure.code,
+        });
+        return;
+      } catch {
+        /* Keep the immutable action until its local record can be cleared. */
+      }
+    }
+    this.publish({ status: "uncertain", error: failure.code });
+  }
+  async send(firstAttempt = false) {
+    const pending = this.state.pending;
+    if (!pending || this.sending) return;
+    this.sending = true;
+    this.publish({ status: "saving", error: null });
+    try {
+      await this.store.write(pending);
+      const path = this.state.queue?.review_continuation && !pending.body.typing?.give_up
+        ? "/reviews?next=true&deck_id=" + pending.scope.deck_id + "&include_children=" + pending.scope.include_children
+        : "/reviews";
+      const r = await this.api.request(this.owner, path, isReceipt, {
+        method: "POST",
+        path,
+        body: pending.body,
+        key: pending.body.review_id,
+      });
+      this.sending = false;
+      await this.accept(r, pending);
+    } catch (e) {
+      if (
+        firstAttempt &&
+        e instanceof ProductApiFailure &&
+        e.code === "OFFLINE" &&
+        !e.uncertain
+      ) {
+        await this.store.clear(this.owner, pending.body.review_id);
+        this.publish({ pending: null, status: pending.body.typing ? "front" : "back", error: "OFFLINE" });
+      } else await this.fail(e);
+    } finally {
+      this.sending = false;
+    }
+  }
+  async recover() {
+    const pending = this.state.pending;
+    if (!pending || this.sending) return;
+    this.sending = true;
+    this.publish({ status: "saving", queue: null, error: null });
+    try {
+      const receipt = await this.api.request(
+        this.owner,
+        "/reviews/" + pending.body.review_id,
+        isReceipt,
+      );
+      this.sending = false;
+      await this.accept(receipt, pending);
+    } catch (e) {
+      this.publish({
+        status: "uncertain",
+        error: e instanceof ProductApiFailure ? e.code : "LOCAL_STORAGE",
+      });
+    } finally {
+      this.sending = false;
+    }
+  }
+}

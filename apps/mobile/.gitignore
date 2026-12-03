@@ -1,0 +1,11 @@
+node_modules/
+.expo/
+.build/
+dist/
+android/
+ios/
+*.ipa
+*.app
+*.mobileprovision
+*.tsbuildinfo
+expo-env.d.ts

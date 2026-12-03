@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Memory Loop — регистрация</title>
+  <link rel="stylesheet" href="/auth/style.css">
+  <script src="/auth/register.js" defer></script>
+</head>
+<body><main>
+  <p>Memory Loop</p>
+  <h1 id="heading">Создать аккаунт</h1>
+  <p id="description">Закрытая версия. Укажи свою почту и придумай пароль, затем подтверди почту по ссылке из письма.</p>
+  <form id="registration">
+    <label>Почта<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+    <label>Пароль<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+    <label>Повтори пароль<input name="repeat" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+    <button type="submit">Создать аккаунт</button>
+    <p>Почта и пароль передаются сервису входа Supabase по защищённому соединению. Memory Loop не сохраняет пароль.</p>
+  </form>
+  <p id="message" role="status" aria-live="polite"></p>
+  <button id="resend" type="button" hidden>Отправить письмо повторно</button>
+  <p><a id="back" href="/auth/register" hidden>Вернуться к регистрации</a></p>
+</main></body></html>

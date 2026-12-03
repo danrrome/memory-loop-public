@@ -1,0 +1,384 @@
+import type { SqlDriver, SqlValue } from "../cache/store";
+import { ProductApiFailure, type MutationIntent } from "../api/authenticated-client";
+import type { ProductProfile } from "../auth/session-api";
+import type { Note, CardSummary } from "../notes/types";
+import type { Deck, Counters } from "../product/decks";
+import type { StudyQueue, StudyCard } from "../study/types";
+import type { ReviewBody, ReviewReceipt } from "../study/review-action";
+import type { PortablePresentationAsset } from "../../../../src/product/presentation-core.mjs";
+import { dateKey, freshMemory, nextDay, ratings, schedule, type Memory } from "./scheduler";
+import { localPresentation, localTyping, normalizeAnswer, plain } from "./presentation";
+import { reverseClueLeaks, validateVocabularyHint } from "../../../../src/vocabulary-hint.mjs";
+import { personalQuality } from "./ai-quality";
+import { createFields } from "../notes/draft";
+import type { PersonalSuggestion } from "./ai-types";
+
+export const localOwner = "memory-loop-personal";
+export const initialProfile: ProductProfile = {
+  id: localOwner, version: 1, onboarding_completed: true, display_name: "Personal",
+  interface_language: "ru", translation_language: "ru", study_languages: ["en", "ja"],
+  study_time_zone: "Europe/London", again_delay_minutes: 10, request_retention: 0.9,
+};
+type DeckRow = { id: number; path: string; version: number; daily_new_limit: number };
+type NoteRow = { id: number; deck_id: number; version: number; note_type: Note["note_type"]; fields: string; word: string; media: string; rendering: string };
+type CardRow = { id: number; note_id: number; version: number; ord: number; state: number; due: string; memory: string; deck_id: number };
+type AvailableCard = Omit<CardRow, "memory">;
+type MediaRow = { id: string; mime: string; source_path: string | null; provenance: string };
+export type LocalMedia = {
+  write(id: string, bytes: Uint8Array, mime: string): Promise<void | { file_name: string; sha256: string; byte_size: number }>;
+  read(id: string): Promise<Uint8Array>;
+};
+const fail = (code = "INVALID_REQUEST"): never => { throw new ProductApiFailure(code); };
+const id = (v: unknown) => { if (!/^[1-9]\d*$/.test(String(v))) fail(); return String(v); };
+const limit = (v: unknown) => { if (!Number.isSafeInteger(v) || Number(v) < 0 || Number(v) > 10000) fail(); return Number(v); };
+const states = ["new", "learning", "review", "relearning"] as const;
+
+// Both a fresh collection and the durable library use this one schema.
+// Device folder grants and journal cursors live in a separate private table.
+export async function initializeLocalSchema(db: SqlDriver) {
+    const version = await db.getFirstAsync<{ user_version: number }>("PRAGMA user_version");
+    if ((version?.user_version ?? 0) > 2) throw Error("PERSONAL_SCHEMA_NEWER");
+    await db.execAsync(`PRAGMA foreign_keys=ON;
+      PRAGMA journal_mode=WAL;
+      BEGIN IMMEDIATE;
+      CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS decks(id INTEGER PRIMARY KEY AUTOINCREMENT,path TEXT NOT NULL COLLATE NOCASE UNIQUE,version INTEGER NOT NULL DEFAULT 1,daily_new_limit INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY AUTOINCREMENT,deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,version INTEGER NOT NULL DEFAULT 1,note_type TEXT NOT NULL,fields TEXT NOT NULL,word TEXT NOT NULL,media TEXT NOT NULL DEFAULT '[]');
+      CREATE TABLE IF NOT EXISTS cards(id INTEGER PRIMARY KEY AUTOINCREMENT,note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,version INTEGER NOT NULL DEFAULT 1,ord INTEGER NOT NULL,state INTEGER NOT NULL,due TEXT NOT NULL,memory TEXT NOT NULL,UNIQUE(note_id,ord));
+      CREATE INDEX IF NOT EXISTS cards_due ON cards(state,due);
+      CREATE INDEX IF NOT EXISTS notes_deck ON notes(deck_id);
+      CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,card_id INTEGER NOT NULL,note_id INTEGER NOT NULL,deck_id INTEGER NOT NULL,day TEXT NOT NULL,state_before INTEGER NOT NULL,rating INTEGER NOT NULL,at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS events_day ON events(day,note_id,card_id);
+      CREATE TABLE IF NOT EXISTS receipts(key TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY,mime TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS _library_private(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+      COMMIT;`);
+    const columns = await db.getAllAsync<{ name: string }>("PRAGMA table_info(media)");
+    for (const [name, type] of [["file_name", "TEXT"], ["sha256", "TEXT"], ["byte_size", "INTEGER"], ["source_path", "TEXT"], ["provenance", "TEXT NOT NULL DEFAULT '{}'"]]) {
+      if (!columns.some(c => c.name === name)) await db.execAsync(`ALTER TABLE media ADD COLUMN ${name} ${type}`);
+    }
+    const noteColumns = await db.getAllAsync<{ name: string }>("PRAGMA table_info(notes)");
+    if (!noteColumns.some(c => c.name === "rendering")) await db.execAsync("ALTER TABLE notes ADD COLUMN rendering TEXT NOT NULL DEFAULT '{}'");
+    if (!noteColumns.some(c => c.name === "source_guid")) await db.execAsync("ALTER TABLE notes ADD COLUMN source_guid TEXT");
+    const eventColumns = await db.getAllAsync<{ name: string }>("PRAGMA table_info(events)");
+    if (!eventColumns.some(c => c.name === "detail")) await db.execAsync("ALTER TABLE events ADD COLUMN detail TEXT NOT NULL DEFAULT '{}'");
+    await db.execAsync("PRAGMA application_id=0x4d4c5031; PRAGMA user_version=2;");
+    await db.runAsync("INSERT OR IGNORE INTO metadata(key,value) VALUES('profile',?)", JSON.stringify(initialProfile));
+}
+
+/** The collection owns its SQLite connection. Every operation is queued and
+ * commits its data and receipt together, so a retry cannot grade a card twice.
+ * There is deliberately no fetch, server session, or provider key in this layer. */
+export class LocalCollection {
+  private tail: Promise<unknown> = Promise.resolve();
+  private initialized = false;
+  constructor(private db: SqlDriver, private media: LocalMedia, private clock = () => new Date()) {}
+  private async initialize() {
+    if (this.initialized) return;
+    await initializeLocalSchema(this.db);
+    this.initialized = true;
+  }
+  private async profile(): Promise<ProductProfile> {
+    const row = await this.db.getFirstAsync<{ value: string }>("SELECT value FROM metadata WHERE key='profile'");
+    return JSON.parse(row!.value);
+  }
+  async open() { await this.request("/me"); }
+  async storeReviewedSuggestion(suggestion: PersonalSuggestion) {
+    // This method is called by the local assistant after independent review,
+    // never by the public JSON route. Only a matching stored result can be used.
+    const operation = async () => {
+      await this.initialize();
+      personalQuality.assertReviewedVocabulary(suggestion.canonical);
+      if (!/^[a-f0-9-]{36}$/.test(suggestion.id)) fail();
+      await this.deck(suggestion.deck_id);
+      await this.db.execAsync("BEGIN IMMEDIATE");
+      try {
+        await this.db.runAsync("INSERT INTO metadata(key,value) VALUES(?,?)", "personal-ai:" + suggestion.id, JSON.stringify(suggestion));
+        await this.db.execAsync("COMMIT");
+      } catch (error) { await this.db.execAsync("ROLLBACK"); throw error; }
+    };
+    const next = this.tail.then(operation, operation);
+    this.tail = next.catch(() => {});
+    return next;
+  }
+  async request(path: string, intent?: MutationIntent, upload?: { bytes: Uint8Array; mime: string }): Promise<unknown> {
+    const operation = async () => {
+      await this.initialize();
+      const url = new URL(path, "https://local.invalid");
+      if (!path.startsWith("/") || url.origin !== "https://local.invalid" || path.includes("..") || url.hash) fail();
+      const at = this.clock();
+      // BEGIN IMMEDIATE prevents an export's consistent read snapshot from
+      // interleaving with the update of a card, its history, and its receipt.
+      await this.db.execAsync("BEGIN IMMEDIATE");
+      try {
+        const fingerprint = JSON.stringify([intent?.method, path, intent?.body ?? null, upload?.mime ?? null, upload?.bytes.length ?? null]);
+        if (intent) {
+          if (!/^[0-9a-f-]{36}$/.test(intent.key) || intent.path !== path) fail();
+          const old = await this.db.getFirstAsync<{ fingerprint: string; value: string }>("SELECT fingerprint,value FROM receipts WHERE key=?", intent.key);
+          if (old) {
+            if (old.fingerprint !== fingerprint) fail("IDEMPOTENCY_CONFLICT");
+            if (upload) {
+              const bytes = await this.media.read(intent.key);
+              if (bytes.length !== upload.bytes.length || bytes.some((b, i) => b !== upload.bytes[i])) fail("IDEMPOTENCY_CONFLICT");
+            }
+            await this.db.execAsync("COMMIT");
+            const result = JSON.parse(old.value);
+            return result.deleted ? undefined : url.pathname === "/reviews" ? { ...result.data, replayed: true } : result.data;
+          }
+        }
+        const value = await this.route(url, intent, at, upload);
+        if (intent) await this.db.runAsync("INSERT INTO receipts(key,fingerprint,value) VALUES(?,?,?)", intent.key, fingerprint, JSON.stringify({ data: value, deleted: value === undefined }));
+        await this.db.execAsync("COMMIT");
+        return value;
+      } catch (e) { await this.db.execAsync("ROLLBACK"); throw e; }
+    };
+    const next = this.tail.then(operation, operation);
+    this.tail = next.catch(() => {});
+    return next;
+  }
+  private async deck(deckId: string): Promise<DeckRow> {
+    const row = await this.db.getFirstAsync<DeckRow>("SELECT * FROM decks WHERE id=?", id(deckId));
+    return row || fail("NOT_FOUND");
+  }
+  private async note(noteId: string): Promise<NoteRow> {
+    return await this.db.getFirstAsync<NoteRow>("SELECT * FROM notes WHERE id=?", id(noteId)) || fail("NOT_FOUND");
+  }
+  private noteDto(row: NoteRow): Note {
+    const fields = JSON.parse(row.fields) as Record<string, string>;
+    return { id: String(row.id), deck_id: String(row.deck_id), version: row.version, note_type: row.note_type, fields, display_fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, plain(v)])), media: JSON.parse(row.media) };
+  }
+  private async card(cardId: string): Promise<CardRow> {
+    return await this.db.getFirstAsync<CardRow>("SELECT c.*,n.deck_id FROM cards c JOIN notes n ON n.id=c.note_id WHERE c.id=?", id(cardId)) || fail("NOT_FOUND");
+  }
+  private async presentation(row: CardRow) {
+    const stored = await this.note(String(row.note_id)), note = this.noteDto(stored), deck = await this.deck(note.deck_id);
+    const assets: PortablePresentationAsset[] = [];
+    for (const ref of note.media) {
+      const m = await this.db.getFirstAsync<MediaRow>("SELECT * FROM media WHERE id=?", ref.id);
+      if (m) {
+        if (ref.kind === "image" ? !/^image\/(png|jpeg|webp|gif)$/.test(m.mime) : !/^audio\/(mpeg|ogg|wav|flac)$/.test(m.mime)) continue;
+        let generated = false; try { generated = JSON.parse(m.provenance || "{}").source === "generated"; } catch {}
+        assets.push({ id: m.id, kind: ref.kind, mime_type: m.mime, path: m.source_path || m.id, ...(generated ? { ai_generated: true } : {}) });
+      }
+    }
+    return localPresentation({ id: String(row.id), version: row.version, ord: row.ord }, note, deck.path, assets, JSON.parse(stored.rendering || "{}"));
+  }
+  private async scope(url: URL) {
+    const deckId = url.searchParams.get("deck_id");
+    if (!deckId) return { clause: "1=1", values: [] as SqlValue[] };
+    const deck = await this.deck(deckId);
+    return url.searchParams.get("include_children") === "false"
+      ? { clause: "n.deck_id=?", values: [deck.id] as SqlValue[] }
+      : { clause: "n.deck_id IN(SELECT id FROM decks WHERE id=? OR substr(lower(path),1,?)=?)", values: [deck.id, deck.path.length + 2, deck.path.toLowerCase() + "::"] as SqlValue[] };
+  }
+  private async available(url: URL, at: Date, p: ProductProfile, future = false, cardId: number | null = null): Promise<AvailableCard[]> {
+    const filter = await this.scope(url), day = dateKey(at, p.study_time_zone);
+    const specific = cardId === null ? { sql: "", values: [] } : { sql: " AND c.id=?", values: [cardId] };
+    // Select scheduling columns only. Reading a question never loads the text
+    // or images of the rest of the collection.
+    return this.db.getAllAsync<AvailableCard>(`SELECT c.id,c.note_id,c.version,c.ord,c.state,c.due,n.deck_id FROM cards c JOIN notes n ON n.id=c.note_id JOIN decks d ON d.id=n.deck_id
+      WHERE ${filter.clause} AND (? OR c.due<=?)${specific.sql}
+      AND(c.state<>0 OR (SELECT count(DISTINCT e.card_id) FROM events e JOIN notes en ON en.id=e.note_id WHERE en.deck_id=d.id AND e.day=? AND e.state_before=0)<d.daily_new_limit)
+      AND NOT EXISTS(SELECT 1 FROM events e WHERE e.note_id=c.note_id AND e.card_id<>c.id AND e.day=?)
+      ORDER BY CASE WHEN c.state IN(1,3) THEN 0 WHEN c.state=2 THEN 1 ELSE 2 END,CASE WHEN c.state=0 THEN random() END,c.due,c.id`, ...filter.values, future ? 1 : 0, at.toISOString(), ...specific.values, day, day);
+  }
+  private async counts(rows: AvailableCard[], p: ProductProfile, at: Date): Promise<Counters> {
+    const counters: Counters = { new: 0, learn: 0, due: 0 }, perDeck = new Map<number, number>();
+    for (const c of rows) {
+      if (c.state === 0) perDeck.set(c.deck_id, (perDeck.get(c.deck_id) || 0) + 1);
+      else if (c.state === 2) counters.due++;
+      else counters.learn++;
+    }
+    for (const [deckId, n] of perDeck) {
+      const d = await this.deck(String(deckId));
+      const used = await this.db.getFirstAsync<{ n: number }>("SELECT count(DISTINCT e.card_id) n FROM events e JOIN notes en ON en.id=e.note_id WHERE en.deck_id=? AND e.day=? AND e.state_before=0", deckId, dateKey(at, p.study_time_zone));
+      counters.new += Math.min(n, Math.max(0, d.daily_new_limit - used!.n));
+    }
+    return counters;
+  }
+  private async deckDto(row: DeckRow, at: Date, children = true): Promise<Deck> {
+    const p = await this.profile(), url = new URL(`https://local.invalid/study/next?deck_id=${row.id}&include_children=${children}`);
+    return { ...row, id: String(row.id), counters: await this.counts(await this.available(url, at, p), p, at) };
+  }
+  private async queue(url: URL, at: Date): Promise<StudyQueue> {
+    const p = await this.profile(), rows = await this.available(url, at, p);
+    let card: StudyCard | null = null, reason: StudyQueue["empty_reason"] = null, nextDue: string | null = null;
+    if (rows.length) {
+      const c = await this.card(String(rows[0].id)), presentation = await this.presentation(c);
+      card = { id: String(c.id), version: c.version, note_id: String(c.note_id), note_version: presentation.note_version, state: states[c.state], template_key: presentation.template_key, presentation, grade_options: ratings(JSON.parse(c.memory), at, p) };
+    } else {
+      const future = await this.available(url, at, p, true), filter = await this.scope(url);
+      const total = await this.db.getFirstAsync<{ n: number }>(`SELECT count(*) n FROM cards c JOIN notes n ON n.id=c.note_id WHERE ${filter.clause}`, ...filter.values);
+      nextDue = future.map(c => c.due).sort()[0] || null;
+      const quota = await this.db.getFirstAsync<{ n: number }>(`SELECT count(*) n FROM cards c JOIN notes n ON n.id=c.note_id WHERE ${filter.clause} AND c.state=0`, ...filter.values);
+      reason = !total!.n ? "finished" : nextDue ? "learning_wait" : quota!.n ? "daily_limit" : "siblings_buried";
+      if (!nextDue && total!.n) nextDue = nextDay(at, 1, p.study_time_zone).toISOString();
+    }
+    return { review_continuation: true, card, server_time: at.toISOString(), study_date: dateKey(at, p.study_time_zone), study_time_zone: p.study_time_zone, counters: await this.counts(rows, p, at), empty_reason: reason, next_due_at: nextDue };
+  }
+  private fields(value: unknown, existing: Record<string, string> = {}) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) fail();
+    const f = value as Record<string, unknown>;
+    if (Object.keys(f).length > 40 || Object.values(f).some(v => typeof v !== "string" || v.length > 16384)) fail();
+    const result = { ...existing, ...f } as Record<string, string>;
+    if (!plain(result.word || result.Expression || result.Question).trim() || plain(result.word || result.Expression || result.Question).length > 200) fail();
+    if (!normalizeAnswer(result.word || result.Expression || result.Question)) fail();
+    if (result.word) {
+      try { if (result.HintEN?.trim()) validateVocabularyHint({ word: plain(result.word) }, plain(result.HintEN)); }
+      catch { fail(); }
+      if (reverseClueLeaks(plain(result.word), plain(result.meaning_ru)).length) fail();
+    }
+    return result;
+  }
+  private async route(url: URL, intent: MutationIntent | undefined, at: Date, upload?: { bytes: Uint8Array; mime: string }): Promise<unknown> {
+    const path = url.pathname, method = intent?.method || "GET", body = (intent?.body || {}) as Record<string, any>;
+    const expected = (version: number, v: unknown = body.expected_version) => { if (v !== version) fail("STALE_VERSION"); };
+    if (path === "/me") {
+      const p = await this.profile();
+      if (method === "GET") return p;
+      if (method !== "PATCH") fail();
+      expected(p.version);
+      const allowed = ["display_name", "interface_language", "translation_language", "study_languages", "study_time_zone", "again_delay_minutes", "request_retention", "onboarding_completed"];
+      if (Object.keys(body).some(k => ![...allowed, "expected_version"].includes(k))) fail();
+      const next = { ...p, ...Object.fromEntries(allowed.filter(k => k in body).map(k => [k, body[k]])), version: p.version + 1 } as ProductProfile;
+      try { new Intl.DateTimeFormat("en", { timeZone: next.study_time_zone }); } catch { fail(); }
+      if (!next.display_name.trim() || next.display_name.length > 80 || !["ru", "en"].includes(next.interface_language) || !["ru", "en"].includes(next.translation_language) || !Array.isArray(next.study_languages) || !next.study_languages.length || next.study_languages.some(l => !["en", "ja"].includes(l)) || ![0.85, 0.875, 0.9, 0.925, 0.95].includes(next.request_retention ?? 0.9) || !Number.isInteger(next.again_delay_minutes) || next.again_delay_minutes! < 1 || next.again_delay_minutes! > 1440) fail();
+      await this.db.runAsync("UPDATE metadata SET value=? WHERE key='profile'", JSON.stringify(next));
+      return next;
+    }
+    if (path === "/decks" && method === "GET") {
+      const rows = await this.db.getAllAsync<DeckRow>("SELECT * FROM decks ORDER BY id LIMIT 100 OFFSET ?", Number(url.searchParams.get("cursor") || 0));
+      return { items: await Promise.all(rows.map(d => this.deckDto(d, at))), next_cursor: rows.length === 100 ? String(Number(url.searchParams.get("cursor") || 0) + 100) : null };
+    }
+    if (path === "/decks" && method === "POST") {
+      const name = String(body.path || "").trim();
+      if (!name || name.length > 512 || name.split("::").some(s => !s.trim() || s.length > 80) || /[\u0000-\u001f]/.test(name)) fail();
+      const parent = name.split("::").slice(0, -1).join("::");
+      if (parent && !await this.db.getFirstAsync("SELECT id FROM decks WHERE path=?", parent)) fail("NOT_FOUND");
+      if (await this.db.getFirstAsync("SELECT id FROM decks WHERE path=?", name)) fail("CONFLICT");
+      await this.db.runAsync("INSERT INTO decks(path,daily_new_limit) VALUES(?,?)", name, limit(body.daily_new_limit));
+      const row = await this.db.getFirstAsync<DeckRow>("SELECT * FROM decks WHERE id=last_insert_rowid()");
+      return this.deckDto(row!, at);
+    }
+    const deckMatch = path.match(/^\/decks\/(\d+)$/);
+    if (deckMatch) {
+      const d = await this.deck(deckMatch[1]);
+      if (method === "GET") return this.deckDto(d, at, url.searchParams.get("include_children") !== "false");
+      expected(d.version, method === "DELETE" ? Number(url.searchParams.get("expected_version")) : body.expected_version);
+      if (method === "DELETE") {
+        const children = await this.db.getAllAsync<{ id: number }>("SELECT id FROM decks WHERE id=? OR substr(lower(path),1,?)=?", d.id, d.path.length + 2, d.path.toLowerCase() + "::");
+        for (const child of children) await this.db.runAsync("DELETE FROM decks WHERE id=?", child.id);
+        return undefined;
+      }
+      if (method !== "PATCH") fail();
+      const renamed = body.path === undefined ? d.path : String(body.path).trim();
+      if (!renamed || renamed.length > 512 || renamed.split("::").some(s => !s.trim() || s.length > 80) || /[\u0000-\u001f]/.test(renamed) || renamed.toLowerCase().startsWith(d.path.toLowerCase() + "::")) fail();
+      const parent = renamed.split("::").slice(0, -1).join("::");
+      if (parent && !await this.db.getFirstAsync("SELECT id FROM decks WHERE path=?", parent)) fail("NOT_FOUND");
+      const children = await this.db.getAllAsync<DeckRow>("SELECT * FROM decks WHERE id=? OR substr(lower(path),1,?)=? ORDER BY length(path)", d.id, d.path.length + 2, d.path.toLowerCase() + "::");
+      for (const child of children) {
+        const nextPath = renamed + child.path.slice(d.path.length);
+        const conflict = await this.db.getFirstAsync<{ id: number }>("SELECT id FROM decks WHERE path=? AND id<>?", nextPath, child.id);
+        if (conflict) fail("CONFLICT");
+      }
+      for (const child of children) await this.db.runAsync("UPDATE decks SET path=?,version=version+1 WHERE id=?", renamed + child.path.slice(d.path.length), child.id);
+      if (body.daily_new_limit !== undefined) await this.db.runAsync("UPDATE decks SET daily_new_limit=? WHERE id=?", limit(body.daily_new_limit), d.id);
+      return this.deckDto(await this.deck(String(d.id)), at);
+    }
+    if (path === "/media" && method === "POST") {
+      if (!upload || !/^(image\/(png|jpeg|webp|gif)|audio\/(mpeg|ogg|wav|flac))$/.test(upload.mime) || !upload.bytes.length || upload.bytes.length > (upload.mime.startsWith("image/") ? 8 : 64) * 1024 * 1024) fail();
+      const mediaId = intent!.key;
+      const stored = await this.media.write(mediaId, upload!.bytes, upload!.mime);
+      await this.db.runAsync("INSERT INTO media(id,mime,file_name,sha256,byte_size,source_path,provenance) VALUES(?,?,?,?,?,?,?)", mediaId, upload!.mime, stored?.file_name ?? null, stored?.sha256 ?? null, stored?.byte_size ?? null, mediaId, JSON.stringify({ source: "local_upload" }));
+      return { id: mediaId, mime_type: upload!.mime };
+    }
+    if (path === "/notes" && method === "POST") {
+      await this.deck(id(body.deck_id));
+      if (!["english_context", "japanese_kiku", "japanese_kana"].includes(body.note_type)) fail();
+      let fields = this.fields(body.fields), rendering = {};
+      const refs = body.media || [];
+      if (!Array.isArray(refs) || refs.length > 16) fail();
+      if (body.suggestion_job_id !== undefined) {
+        if (typeof body.suggestion_job_id !== "string" || body.note_type !== "english_context") fail();
+        const saved = await this.db.getFirstAsync<{ value: string }>("SELECT value FROM metadata WHERE key=?", "personal-ai:" + body.suggestion_job_id);
+        if (!saved) return fail("STALE_VERSION");
+        const suggestion = JSON.parse(saved.value) as PersonalSuggestion;
+        const expected = { ...createFields(suggestion.fields), ...(suggestion.asset_id ? { image: `<img src="${suggestion.asset_id}">` } : {}) };
+        if (suggestion.deck_id !== String(body.deck_id) || Object.keys(expected).length !== Object.keys(body.fields).length ||
+            Object.entries(expected).some(([key,value]) => body.fields[key] !== value) ||
+            (suggestion.asset_id ? refs.length !== 1 || refs[0]?.id !== suggestion.asset_id : refs.length !== 0)) fail("STALE_VERSION");
+        personalQuality.assertReviewedVocabulary(suggestion.canonical);
+        fields = this.fields({ ...Object.fromEntries(Object.entries(suggestion.canonical).filter(([key]) => key !== "fields_json")),
+          HintEN: suggestion.fields.HintEN, ...(suggestion.asset_id ? { image: `<img src="${suggestion.asset_id}">` } : {}) });
+        rendering = { _source_fields_json: suggestion.canonical.fields_json };
+        await this.db.runAsync("DELETE FROM metadata WHERE key=?", "personal-ai:" + body.suggestion_job_id);
+      }
+      if (!Array.isArray(refs) || refs.length > 16) fail();
+      for (const ref of refs) if (!ref || !["image", "audio"].includes(ref.kind) || typeof ref.field !== "string" || !await this.db.getFirstAsync("SELECT id FROM media WHERE id=?", String(ref.id))) fail();
+      await this.db.runAsync("INSERT INTO notes(deck_id,note_type,fields,word,media,rendering) VALUES(?,?,?,?,?,?)", id(body.deck_id), body.note_type, JSON.stringify(fields), plain(fields.word || fields.Expression || fields.Question), JSON.stringify(refs), JSON.stringify(rendering));
+      const row = await this.db.getFirstAsync<NoteRow>("SELECT * FROM notes WHERE id=last_insert_rowid()");
+      const ords = body.note_type === "english_context" ? [0, 1, 2, 3] : body.note_type === "japanese_kiku" ? [100] : [200];
+      for (const ord of ords) await this.db.runAsync("INSERT INTO cards(note_id,ord,state,due,memory) VALUES(?,?,0,?,?)", row!.id, ord, at.toISOString(), JSON.stringify(freshMemory(at)));
+      return this.noteDto(row!);
+    }
+    const noteMatch = path.match(/^\/notes\/(\d+)(\/cards)?$/);
+    if (noteMatch) {
+      const n = await this.note(noteMatch[1]);
+      if (noteMatch[2]) return this.browser(new URL(`https://local.invalid/cards?note_id=${n.id}`));
+      if (method === "GET") return this.noteDto(n);
+      expected(n.version, method === "DELETE" ? Number(url.searchParams.get("expected_version")) : body.expected_version);
+      if (method === "DELETE") { await this.db.runAsync("DELETE FROM notes WHERE id=?", n.id); return undefined; }
+      if (method !== "PATCH") fail();
+      const fields = body.fields ? this.fields(body.fields, JSON.parse(n.fields)) : JSON.parse(n.fields);
+      const deckId = body.deck_id === undefined ? String(n.deck_id) : id(body.deck_id);
+      await this.deck(deckId);
+      await this.db.runAsync("UPDATE notes SET deck_id=?,fields=?,word=?,rendering=?,version=version+1 WHERE id=?", deckId, JSON.stringify(fields), plain(fields.word || fields.Expression || fields.Question), body.fields ? "{}" : n.rendering, n.id);
+      return this.noteDto(await this.note(String(n.id)));
+    }
+    if (path === "/cards" && method === "GET") return this.browser(url);
+    const cardMatch = path.match(/^\/cards\/(\d+)\/presentation$/);
+    if (cardMatch && method === "GET") return this.presentation(await this.card(cardMatch[1]));
+    if (path === "/study/next" && method === "GET") return this.queue(url, at);
+    const reviewMatch = path.match(/^\/reviews\/([0-9a-f-]{36})$/);
+    if (reviewMatch && method === "GET") {
+      const old = await this.db.getFirstAsync<{ value: string }>("SELECT value FROM receipts WHERE key=?", reviewMatch[1]);
+      return old ? { ...JSON.parse(old.value).data, replayed: true } : fail("NOT_FOUND");
+    }
+    if (path === "/reviews" && method === "POST") return this.review(url, body as ReviewBody, at, intent!.key);
+    if (path === "/jobs" && method === "GET") return { items: [], next_cursor: null };
+    fail("NOT_FOUND");
+  }
+  private async browser(url: URL) {
+    const filter = await this.scope(url), pageSize = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 30)));
+    const cursor = Number(url.searchParams.get("cursor") || 0);
+    if (!Number.isSafeInteger(cursor) || cursor < 0 || !Number.isInteger(pageSize)) fail();
+    const rows = await this.db.getAllAsync<CardRow & { word: string; note_version: number }>(`SELECT c.*,n.deck_id,n.word,n.version note_version FROM cards c JOIN notes n ON n.id=c.note_id WHERE ${filter.clause} AND c.id>? AND instr(lower(n.word),lower(?))>0 AND(? IS NULL OR n.id=?) ORDER BY c.id LIMIT ?`, ...filter.values, cursor, url.searchParams.get("q") || "", url.searchParams.get("note_id"), url.searchParams.get("note_id"), pageSize + 1);
+    const items: CardSummary[] = rows.slice(0, pageSize).map(c => ({ id: String(c.id), version: c.version, note_id: String(c.note_id), note_version: c.note_version, deck_id: String(c.deck_id), template_ord: c.ord, state: states[c.state], due: c.due, word: c.word }));
+    return { items, next_cursor: rows.length > pageSize ? items.at(-1)!.id : null };
+  }
+  private async review(url: URL, body: ReviewBody, at: Date, key: string): Promise<ReviewReceipt> {
+    if (body.review_id !== key || ![1, 3, 4].includes(body.rating)) fail();
+    const c = await this.card(body.card_id), n = await this.note(String(c.note_id)), p = await this.profile();
+    if (c.version !== body.expected_version || n.version !== body.expected_note_version) fail("STALE_VERSION");
+    if (c.due > at.toISOString()) fail("CONFLICT");
+    const available = await this.available(new URL(`https://local.invalid/study/next?deck_id=${c.deck_id}&include_children=false`), at, p, false, c.id);
+    if (!available.some(row => row.id === c.id)) fail("CONFLICT");
+    if (c.ord === 3) {
+      if (!body.typing || body.rating !== (body.typing.give_up ? 1 : 4)) fail();
+      if (!body.typing!.give_up && normalizeAnswer(body.typing!.answer) !== normalizeAnswer(localTyping(this.noteDto(n).fields).answer)) fail("WRONG_ANSWER");
+    } else if (body.typing) fail();
+    const next = schedule(JSON.parse(c.memory) as Memory, body.rating, at, p);
+    await this.db.runAsync("UPDATE cards SET memory=?,state=?,due=?,version=version+1 WHERE id=?", JSON.stringify(next), next.state, next.due, c.id);
+    await this.db.runAsync("INSERT INTO events(id,card_id,note_id,deck_id,day,state_before,rating,at,detail) VALUES(?,?,?,?,?,?,?,?,?)", key, c.id, n.id, n.deck_id, dateKey(at, p.study_time_zone), c.state, body.rating, at.toISOString(), JSON.stringify({ before: JSON.parse(c.memory), after: next, typing: body.typing ?? null }));
+    // A successful answer is durable even if reading the next question fails.
+    // The existing controller loads it separately after accepting this receipt.
+    return { review_id: key, card_id: String(c.id), card_version: c.version + 1, answered_at: at.toISOString(), due: next.due, rating: body.rating, replayed: false };
+  }
+  async download(mediaId: string, mime: string) {
+    await this.tail;
+    await this.initialize();
+    if (!/^[0-9a-f-]{36}$/.test(mediaId)) fail();
+    if (!await this.db.getFirstAsync("SELECT id FROM media WHERE id=? AND mime=?", mediaId, mime)) fail("NOT_FOUND");
+    return this.media.read(mediaId);
+  }
+}

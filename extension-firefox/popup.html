@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Добавить карточку</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main>
+      <p class="eyebrow">Memory Loop</p>
+      <h1>Новая карточка</h1>
+
+      <details id="connectionPanel" open>
+      <summary id="connectionSummary">Подключение к аккаунту</summary>
+      <label for="serverUrl">Адрес сервера</label>
+      <input id="serverUrl" type="url" autocomplete="url" placeholder="https://your-server.example">
+      <label for="username">Почта аккаунта</label>
+      <input id="username" autocomplete="username" placeholder="you@example.com">
+      <label for="password">Пароль аккаунта</label>
+      <div class="connection-row">
+        <input id="password" type="password" autocomplete="current-password" placeholder="Введите пароль">
+        <button id="connectButton" class="connect-button" type="button">Войти</button>
+      </div>
+
+      </details>
+      <button id="logoutButton" type="button" hidden>Выйти</button>
+
+      <label for="deck">Колода</label>
+      <select id="deck" disabled>
+        <option>Загрузка…</option>
+      </select>
+
+      <label for="word">Слово или выражение</label>
+      <input id="word" autocomplete="off" autofocus placeholder="например: strike down">
+
+      <label for="assist">Заполнение полей</label>
+      <select id="assist"><option value="dictionary">Словарь</option><option value="ai">ИИ: слово и кадр в OpenAI</option><option value="none">Без автозаполнения</option></select>
+      <button id="retryCaptureButton" type="button" hidden>Повторить отправку</button>
+      <button id="captureButton" type="button" disabled>Выбрать область кадра</button>
+      <button id="manualButton" type="button" disabled>Сохранить без фото</button>
+      <p class="privacy-note">Кадр, слово и источник сохраняются только в вашем аккаунте. Если на сервере включено ИИ-заполнение, этот материал также передаётся в OpenAI.</p>
+      <p id="status" class="status">Подключение к серверу…</p>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>
