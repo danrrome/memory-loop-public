@@ -5,3 +5,13 @@ This directory contains the Personal Android application. The user-facing overvi
 For source development, install Node.js 22.13 or later, Java 17 and an Android development environment. Run `npm ci` in the repository root and here, then `npx expo run:android`. Personal is the only selected edition; no hosted authentication or backend settings are required. Development builds use a development identity. Signing a production build requires your own local signing configuration, which must not be committed.
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
+
+## Personal 0.6.7
+
+The current source includes local statistics, a branded automatic-startup screen, a private media-directory index and the illustration workflow. After saving an English note with its meaning, open its details, enter a style, generate a preview and confirm saving it. Live provider image generation was not verified for this release; see the release notes for completed checks and limitations.
+
+New images and style preferences use the existing durable collection format. Prior media and schedules are retained. Repeating a local save does not issue another generation request. Device keys stay outside collection files and exports.
+
+## Low-memory local builds
+
+Run Android compilation, the full test suite and an emulator sequentially. Limit Gradle and Metro workers as well as native compile/link jobs; limiting Gradle workers alone does not cap Ninja. Use a process-group memory limit appropriate for the workstation. This release build used a 3 GiB group cap, one Gradle/Metro worker and one native compile/link job.

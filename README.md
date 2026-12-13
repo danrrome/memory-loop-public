@@ -4,7 +4,7 @@
 
 A vocabulary study app for keeping words in context. Build your collection, practise several kinds of recall and let the review schedule follow your answers.
 
-**Android Personal 0.6.2 · Under active development**
+**Android Personal 0.6.7 · Under active development**
 
 ## Screenshots
 
@@ -22,10 +22,12 @@ Unedited captures from Memory Loop Personal 0.6.2 in an Android emulator, using 
 - Browse, add and edit notes while retaining their study history.
 - Use your own OpenAI key to analyse an English word or phrase, review the suggested fields and approve them before saving.
 - Reopen the same collection folder after reinstalling to restore the saved material and progress.
+- View local study statistics by day, period, deck or branch.
+- Request an illustration in your chosen style, inspect its reviewed preview and save it to a word. Live provider image generation has not yet been verified for this release.
 
 ## Install Personal
 
-Download [Memory Loop Personal 0.6.2](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.2/MemoryLoop-0.6.2-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.2) and install it on Android 7 or later.
+Download [Memory Loop Personal 0.6.7](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.7/MemoryLoop-0.6.7-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.7) and install it on Android 7 or later.
 
 Choose a local collection folder when first opening the app. Create a deck, add a note and start studying. Personal does not require a REImproved server account. Keep an independent backup of the complete collection folder, including its media; deleting the folder deletes that collection.
 
@@ -41,9 +43,23 @@ The key is stored in the device's secure store, outside the collection, exports 
 
 Requests go directly to OpenAI, require internet access and are billed to your OpenAI account. The application supplies its model, instructions and independent quality review; you do not need to configure a server address or write prompts. No provider key is distributed with this repository. Manual entry and local study remain available without a key or internet connection.
 
+## Create an illustration
+
+Save an English note with its meaning, then open its details. Enter a style in the Illustration panel, such as Naruto anime with expressive linework and warm colors. Choose Generate illustration, inspect the preview and confirm Save illustration to word. Requests go directly to OpenAI and use your provider balance. The app independently checks the image meaning and requested style before offering the preview.
+
+The previous image stays attached until a replacement is saved. Confirmed images and their note links remain in your local collection folder. The last saved style is reused for the next word. Closing the screen before saving discards the pending preview. Movies decks keep their captured film frames.
+
+The workflow passed isolated generation and storage tests. A live provider generation through the phone interface was not performed. Personal 0.6.7 was installed over 0.6.6 on a physical Redmi 15, and all seven collection tables matched before and after the upgrade.
+
+## Study statistics
+
+The Statistics tab works locally without a server connection. Select 7, 30, 90 or 365 days or all time, and choose a deck or its whole branch. View activity, answers, distinct studied cards and notes, first card answers, collection composition, retention, ratings and scheduled reviews. Dates use your study time zone.
+
+Older Personal collections did not retain note creation dates. Those notes remain included in collection totals, and the added-notes chart explicitly reports unavailable dates. New notes retain their creation timestamp; missing historical dates and pre-answer intervals are not invented.
+
 ## Current scope
 
-Personal 0.6.2 includes local collections, folder recovery, offline study and own-key English note assistance. New image and speech generation, extension capture import and local Personal statistics are not included in this version. The optional server WordNet database is not bundled with Personal.
+Personal 0.6.7 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow described above. New speech generation and extension capture import are not included in this version. The optional server WordNet database is not bundled with Personal.
 
 This repository contains the installable Personal application and the shared modules it uses. No REImproved server, hosted account or server configuration is required. Features and compatibility continue to evolve during active development.
 
