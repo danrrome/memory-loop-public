@@ -1,4 +1,19 @@
 {
+  "personal_image_title": "Word illustration",
+  "personal_image_help": "Describe a style. The app creates an image from the word meaning and example, then checks it. Requests use your OpenAI balance.",
+  "personal_image_movie_help": "Movies keeps the original film frame. Use a regular deck for an educational illustration.",
+  "personal_image_style_hint": "Name an anime, painting style, palette or mood. Your last saved style is reused for the next word.",
+  "personal_image_style_example": "For example: Naruto anime, expressive linework, warm colors",
+  "personal_image_generate": "Generate illustration",
+  "personal_image_regenerate": "Generate another version",
+  "personal_image_generating": "Creating the illustration… This can take a few minutes.",
+  "personal_image_reviewing": "Checking the meaning and visual style…",
+  "personal_image_preview": "New illustration preview",
+  "personal_image_save": "Save illustration to word",
+  "personal_image_review_failed": "The image did not pass the meaning or style check. Your previous image is preserved. Refine the style and request another version explicitly.",
+  "personal_image_input_required": "Generation needs a word, its meaning and a style description.",
+  "personal_image_save_failed": "Saving could not be confirmed. The preview is retained: retry saving without generating again. If the note changed, reopen it.",
+  "personal_statistics_unknown_added": "The creation date was not retained for {count} notes. They are included in the collection but not in the added-by-date chart.",
   "personal_ai_settings": "OpenAI key",
   "personal_ai_key_help": "Enter your own OpenAI key. It stays in the device secure store and is excluded from the collection folder and its copies. Requests go directly to OpenAI and use your account balance. Reenter the key after reinstalling.",
   "personal_ai_key_present": "A key is saved. Access is checked when you request AI assistance.",
@@ -614,7 +629,7 @@
   "review_frequency_3": "More often · 92.5%",
   "review_frequency_4": "Intensive · 95%",
   "review_frequency_help": "Higher values mean more frequent reviews. Default: 90%. Applies after your next answer to both existing and new cards. Scheduled dates stay unchanged. The delay after Again is set separately.",
-  "personal_manual_stage": "Personal: manual entry and study work offline. AI assistance uses your own OpenAI key and requires a connection.",
+  "personal_manual_stage": "Add a word and check its meaning. After saving, create an illustration in your own style.",
   "personal_local_description": "Local collection on this phone",
   "personal_files_help": "Your chosen device folder keeps your collection, images, audio and progress together. Select the same folder after reinstalling. Your personal key is not stored in the collection."
 }

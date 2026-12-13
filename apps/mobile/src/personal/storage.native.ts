@@ -4,14 +4,18 @@ import { StorageAccessFramework as saf } from "expo-file-system/legacy";
 import { openDatabaseAsync, backupDatabaseAsync, type SQLiteDatabase } from "expo-sqlite";
 import * as Crypto from "expo-crypto";
 import type { SqlValue } from "../cache/store";
+import { PersonalDirectoryIndex, type DirectoryEntry } from "./directory-index";
+import { recordPersonalTiming } from "./timings";
 import { initializeLocalSchema, type LocalMedia } from "./collection";
 import { JournaledDriver, PersonalJournal, type ChangeDatabase, type LibraryFiles,
   type LibraryBlob, type LibraryCursor, type LibraryHeader } from "./durability";
 
 type Digest = { sha256: string; bytes: number };
 type NativeStorage = {
+  list(uri: string, kind: Kind): Promise<DirectoryEntry[]>;
   hash(uri: string): Promise<Digest>;
   copy(from: string, to: string): Promise<Digest>;
+  readCopy(from: string, to: string): Promise<Digest>;
   publish(uri: string, name: string): Promise<Digest & { uri: string }>;
   lock(uri: string): Promise<boolean>;
   unlock(uri: string): Promise<boolean>;
@@ -23,21 +27,29 @@ export type StorageProgress = (stage: "opening" | "media", done?: number, total?
 const root = new Directory(Paths.document, "MemoryLoop");
 const cache = new Directory(Paths.cache, "MemoryLoopLibrary");
 const selection = new File(root, "library-folder.json");
+// This disposable private cache contains document IDs, not card data or keys.
+// A partial write is harmless: the next open rebuilds it from the provider.
+const mediaIndexFile = new File(root, "media-directory-index.json");
 const publicTables = ["metadata", "decks", "notes", "cards", "events", "receipts", "media"];
 let connection: Promise<SQLiteDatabase> | undefined;
 let ready: { driver: JournaledDriver; media: LocalMedia; folder: string } | undefined;
 let preparing: Promise<boolean> | undefined;
 function native(): NativeStorage {
   const module = NativeModules.PersonalStorage as NativeStorage | undefined;
-  if (!module?.copy || !module?.publish || !module?.lock) throw Error("PERSONAL_NATIVE_STORAGE_REQUIRED");
+  if (!module?.copy || !module?.readCopy || !module?.publish || !module?.lock || !module?.list) throw Error("PERSONAL_NATIVE_STORAGE_REQUIRED");
   return module;
 }
 const basename = (uri: string) => decodeURIComponent(uri.slice(uri.lastIndexOf("/") + 1)).split("/").at(-1)!;
 const allowedName = (name: string) => /^[A-Za-z0-9_.-]{1,240}$/.test(name) && !name.startsWith(".");
 const same = (actual: Digest, expected: Digest) => actual.bytes === expected.bytes && actual.sha256 === expected.sha256;
 async function database() {
-  root.create({ intermediates: true, idempotent: true }); cache.create({ intermediates: true, idempotent: true });
-  return connection ||= openDatabaseAsync("personal.sqlite", { useNewConnection: true }, root.uri);
+  // Directory creation is initialization, not part of every SQL query. Avoid
+  // crossing the filesystem bridge twice for each scheduling/receipt read.
+  if (!connection) {
+    root.create({ intermediates: true, idempotent: true }); cache.create({ intermediates: true, idempotent: true });
+    connection = openDatabaseAsync("personal.sqlite", { useNewConnection: true }, root.uri);
+  }
+  return connection;
 }
 const raw: ChangeDatabase = {
   execAsync: async sql => (await database()).execAsync(sql),
@@ -83,6 +95,8 @@ async function validateDatabase(db: Pick<SQLiteDatabase, "getFirstAsync" | "getA
 class AndroidLibraryFiles implements LibraryFiles {
   private directories = new Map<Kind, string>();
   private entries = new Map<Kind, Map<string, string>>();
+  private pendingEntries = new Map<Kind, Promise<Map<string, string>>>();
+  private mediaIndex: PersonalDirectoryIndex | undefined;
   private lease: string | undefined;
   constructor(private folder: string, private progress?: StorageProgress) { this.directories.set("root", folder); }
   uuid() { return Crypto.randomUUID(); }
@@ -99,16 +113,36 @@ class AndroidLibraryFiles implements LibraryFiles {
       if (!uri) { uri = await saf.makeDirectoryAsync(this.folder, kind); rootEntries.set(kind, uri); }
       this.directories.set(kind, uri);
     }
+    this.mediaIndex = new PersonalDirectoryIndex(this.directories.get("media")!, {
+      list: () => native().list(this.directories.get("media")!, "media"),
+      readCache: async () => !mediaIndexFile.exists || mediaIndexFile.size > 32 * 1024 * 1024
+        ? null : JSON.parse(await mediaIndexFile.text()) as unknown,
+      writeCache: async value => { mediaIndexFile.create({ overwrite: true }); mediaIndexFile.write(JSON.stringify(value)); },
+    });
   }
   async close() { if (this.lease) await native().unlock(this.lease); }
+  async primeMediaIndex() {
+    const started = performance.now();
+    await this.mediaIndex?.primeCached();
+    recordPersonalTiming("media_prime", performance.now() - started);
+  }
   private async map(kind: Kind) {
+    if (kind === "media" && this.mediaIndex) return this.mediaIndex.entries();
     let result = this.entries.get(kind);
     if (!result) {
       const directory = this.directories.get(kind); if (!directory) throw Error("PERSONAL_FOLDER_UNAVAILABLE");
-      result = new Map();
-      for (const uri of await saf.readDirectoryAsync(directory)) {
-        const name = basename(uri); if (result.has(name)) throw Error("PERSONAL_DUPLICATE_FILE_NAME"); result.set(name, uri);
+      let pending = this.pendingEntries.get(kind);
+      if (!pending) {
+        pending = native().list(directory, kind).then(rows => {
+          const entries = new Map<string, string>();
+          for (const { name, uri } of rows) {
+            if (entries.has(name)) throw Error("PERSONAL_DUPLICATE_FILE_NAME"); entries.set(name, uri);
+          }
+          return entries;
+        });
+        this.pendingEntries.set(kind, pending);
       }
+      try { result = await pending; } finally { this.pendingEntries.delete(kind); }
       this.entries.set(kind, result);
     }
     return result;
@@ -119,7 +153,8 @@ class AndroidLibraryFiles implements LibraryFiles {
   }
   private async uri(kind: Kind, name: string) {
     if (!allowedName(name)) throw Error("PERSONAL_UNSAFE_FILE_NAME");
-    const result = (await this.map(kind)).get(name); if (!result) throw Error("PERSONAL_FILE_MISSING"); return result;
+    const result = kind === "media" && this.mediaIndex ? await this.mediaIndex.find(name) : (await this.map(kind)).get(name);
+    if (!result) throw Error("PERSONAL_FILE_MISSING"); return result;
   }
   private async putFile(kind: Kind, name: string, source: File): Promise<LibraryBlob> {
     if (!allowedName(name)) throw Error("PERSONAL_UNSAFE_FILE_NAME");
@@ -133,8 +168,12 @@ class AndroidLibraryFiles implements LibraryFiles {
       const published = await native().publish(temporary, name);
       if (basename(published.uri) !== name || !same(published, expected)) throw Error("PERSONAL_FILE_HASH_MISMATCH");
       entries.delete(basename(temporary)); entries.set(name, published.uri);
+      if (kind === "media") await this.mediaIndex?.persist();
       return { name, ...expected };
-    } catch (error) { this.entries.delete(kind); throw error; }
+    } catch (error) {
+      if (kind === "media") this.mediaIndex?.invalidate(); else this.entries.delete(kind);
+      throw error;
+    }
   }
   private async putText(kind: Kind, name: string, text: string) {
     const file = this.temporary(".json"); file.create(); file.write(text);
@@ -199,7 +238,7 @@ class AndroidLibraryFiles implements LibraryFiles {
   }
   private async mediaInfo(id: string, source: File) {
     if (!/^[a-f0-9-]{36}$/.test(id)) throw Error("PERSONAL_UNSAFE_MEDIA_ID");
-    const name = id + ".bin", entries = await this.map("media"), existing = entries.get(name);
+    const name = id + ".bin", existing = await this.mediaIndex!.find(name);
     let info: Digest;
     if (existing) {
       info = await native().hash(existing);
@@ -240,13 +279,16 @@ class AndroidLibraryFiles implements LibraryFiles {
         try { return await this.mediaInfo(id, file); } finally { file.delete(); }
       },
       read: async id => {
+        const started = performance.now();
         const row = await raw.getFirstAsync<MediaRow>("SELECT * FROM media WHERE id=?", id);
         if (!row?.file_name || !row.sha256 || row.byte_size === null || row.byte_size > 64 * 1024 * 1024) throw Error("PERSONAL_FILE_MISSING");
         const file = this.temporary(".bin");
         try {
-          if (!same(await native().copy(await this.uri("media", row.file_name), file.uri), { sha256: row.sha256, bytes: row.byte_size })) throw Error("PERSONAL_MEDIA_FILE_DAMAGED");
+          const lookupStarted = performance.now(), uri = await this.uri("media", row.file_name);
+          recordPersonalTiming("media_lookup", performance.now() - lookupStarted);
+          if (!same(await native().readCopy(uri, file.uri), { sha256: row.sha256, bytes: row.byte_size })) throw Error("PERSONAL_MEDIA_FILE_DAMAGED");
           return await file.bytes();
-        } finally { if (file.exists) file.delete(); }
+        } finally { if (file.exists) file.delete(); recordPersonalTiming("media_read", performance.now() - started); }
       },
     };
   }
@@ -260,6 +302,7 @@ async function prepare(folder: string, progress?: StorageProgress) {
     await files.initialize();
     const journal = new PersonalJournal(raw, files);
     await journal.open();
+    await files.primeMediaIndex();
     // Update this device's grant after restore; it is never a media identity.
     await raw.runAsync("INSERT OR REPLACE INTO _library_private(key,value) VALUES('tree_uri',?)", folder);
     selection.create({ overwrite: true }); selection.write(JSON.stringify({ version: 1, folder }));

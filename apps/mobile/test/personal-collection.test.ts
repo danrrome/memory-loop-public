@@ -20,6 +20,9 @@ import { preparePersonalSuggestion } from "../src/personal/ai-assistant";
 import { syntheticPersonalProvider } from "./fixtures/personal-ai-provider";
 import { emptyDraft, createFields } from "../src/notes/draft";
 import { personalQuality } from "../src/personal/ai-quality";
+import { isStatistics, type Statistics } from "../src/statistics/types";
+import { decodeIllustration, generatePersonalIllustration } from "../src/personal/image-generation";
+import { vocabularyImageRequest } from "../../../src/vocabulary-image-core.mjs";
 
 // Use real SQLite and actual files, not a mocked database. All test data is
 // synthetic and stays under the project's ignored tmp directory.
@@ -216,4 +219,101 @@ test("Personal validates English and Russian clues using the existing shared qua
     }
     assert.equal(f.sql().prepare("SELECT count(*) n FROM notes").get()!.n, 0);
   } finally { f.close(); }
+});
+
+
+test("Personal statistics retains imported history, follows :: branches and current deck membership, and never mutates data", async () => {
+  const f = fixture(), api = f.open();
+  try {
+    const root = await deck(api, "English"), sub = await deck(api, "English::Movies"), other = await deck(api, "Japanese");
+    const a = await note(api, root), b = await note(api, sub), c = await note(api, other);
+    const sql = f.sql(), card = (n: Note) => Number(sql.prepare("SELECT id FROM cards WHERE note_id=? ORDER BY id LIMIT 1").get(Number(n.id))!.id);
+    const ca = card(a), cb = card(b), cc = card(c);
+    const add = (key: string, cardId: number, n: Note, at: string, rating: number, before: number, detail: object = {}) => sql.prepare("INSERT INTO events(id,card_id,note_id,deck_id,day,state_before,rating,at,detail) VALUES(?,?,?,?,?,?,?,?,?)").run(key,cardId,Number(n.id),Number(n.deck_id),at.slice(0,10),before,rating,at,JSON.stringify(detail));
+    add("old-first",ca,a,"2026-10-01T12:00:00Z",4,0);
+    add("recent-pass",ca,a,"2026-11-27T11:00:00Z",3,2,{ before: { scheduled_days: 25 } });
+    add("recent-again",cb,b,"2026-11-27T11:01:00Z",1,2);
+    add("repeat-same-day",ca,a,"2026-11-27T11:02:00Z",1,3);
+    add("other",cc,c,"2026-11-27T11:03:00Z",4,0);
+    add("deleted",99999,{...a,id:"99999"},"2026-11-27T11:04:00Z",3,2);
+    // Simulate an old imported note: missing creation time must not become 1970 or today.
+    sql.prepare("DELETE FROM metadata WHERE key=?").run("note-created:"+a.id);
+    const dump = () => JSON.stringify(["metadata","notes","cards","events","receipts"].map(t=>sql.prepare("SELECT * FROM "+t).all()));
+    const before = dump(), stats = (path: string) => api.request(localOwner,path,isStatistics);
+    const all = await stats("/statistics?period=7");
+    assert.equal(all.summary.answers,5);assert.equal(all.today.answers,5);assert.equal(all.summary.cards,4);
+    assert.equal(all.summary.introduced,3); // a's first answer is outside the selected range.
+    assert.equal(all.collection.startedNotes,3);assert.equal(all.addedUnknown,1);assert.equal(all.added.reduce((s,d)=>s+d.notes,0),2);
+    assert.equal(all.recall.total,3);assert.equal(all.recall.mature.total,1);assert.equal(all.recall.unknown.total,2);
+    const branch = await stats(`/statistics?period=7&deck_id=${root.id}`);
+    assert.equal(branch.summary.answers,3);assert.equal(branch.collection.notes,2);assert.equal(branch.summary.introduced,1);
+    const only = await stats(`/statistics?period=7&deck_id=${root.id}&include_children=false`);
+    assert.equal(only.summary.answers,2);assert.equal(only.summary.introduced,0);
+    const lifetime = await stats("/statistics?period=all");assert.equal(lifetime.summary.answers,6);assert.equal(lifetime.range.start,"2026-10-01");
+    assert.equal(dump(),before);
+    await assert.rejects(stats("/statistics?period=oops"));await assert.rejects(stats("/statistics?deck_id=9999"));
+    // History belongs to the current note deck, while collection-wide deleted history remains.
+    await write(api,"PATCH",`/notes/${b.id}`,isNote,{expected_version:b.version,deck_id:other.id});
+    assert.equal((await stats(`/statistics?period=all&deck_id=${root.id}`)).summary.answers,3);
+    await write(api,"DELETE",`/notes/${a.id}?expected_version=${a.version}`, (v): v is undefined => v===undefined,undefined);
+    assert.equal((await stats("/statistics?period=all")).summary.answers,6);
+  } finally { f.close(); }
+});
+
+test("Personal statistics uses the study timezone across midnight and DST, with empty and restarted collections", async () => {
+  const f = fixture(), api = f.open();
+  try {
+    f.setNow("2026-07-02T00:10:00Z");
+    const empty = await api.request(localOwner,"/statistics?period=all",isStatistics);
+    assert.equal(empty.summary.answers,0);assert.equal(empty.range.start,"2026-07-02");assert.equal(empty.addedUnknown,0);
+    const d = await deck(api), n = await note(api,d), sql=f.sql();
+    const cardId=Number(sql.prepare("SELECT id FROM cards WHERE note_id=? LIMIT 1").get(Number(n.id))!.id);
+    sql.prepare("INSERT INTO events(id,card_id,note_id,deck_id,day,state_before,rating,at,detail) VALUES(?,?,?,?,?,?,?,?,?)").run("midnight",cardId,Number(n.id),Number(d.id),"2026-07-02",0,4,"2026-07-01T23:30:00Z","{}");
+    const s=await api.request(localOwner,"/statistics?period=7",isStatistics);assert.equal(s.today.answers,1);assert.equal(s.daily.at(-1)!.introduced,1);assert.equal(s.added.at(-1)!.notes,1);
+    const reopened=f.reopen();assert.deepEqual(await reopened.request(localOwner,"/statistics?period=7",isStatistics),s);
+    f.setNow("2026-10-26T12:00:00Z");const fall=await reopened.request(localOwner,"/statistics?period=7",isStatistics);
+    assert.equal(fall.range.dates.length,7);assert.equal(new Set(fall.range.dates).size,7);
+  } finally { f.close(); }
+});
+
+
+const imageFixture = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII=";
+const approvedImage = () => ({bytes:decodeIllustration(imageFixture),model:"gpt-image-1.5",style:"Naruto anime, warm colors",review:{depicts_meaning:true as const,follows_style:true as const,no_written_answer:true as const}});
+
+test("Personal image generation sends the style directly, independently reviews PNG and never retries rejected or credit-limited requests", async () => {
+  const fields={word:"palisade",meaning_en:"A strong fence made from wooden stakes",sentence:"A palisade surrounds the village."};
+  const request=vocabularyImageRequest(fields,"Naruto anime, expressive linework");assert.match(request.prompt,/Naruto/);assert.match(request.prompt,/palisade/);
+  let calls=0;
+  const provider=async (url: RequestInfo | URL, options?: RequestInit) => {
+    calls++;assert.match(String(url),/^https:\/\/api\.openai\.com\/v1\/(images\/generations|responses)$/);assert.equal(options?.redirect,"error");
+    const body=JSON.parse(String(options?.body));assert.doesNotMatch(JSON.stringify(body),/sk-test-only/);
+    if(String(url).endsWith("generations")){assert.equal(body.n,1);assert.match(body.prompt,/Naruto/);return Response.json({data:[{b64_json:imageFixture}]});}
+    assert.match(JSON.stringify(body.input),/input_image/);
+    return Response.json({status:"completed",output:[{content:[{type:"output_text",text:JSON.stringify({depicts_meaning:true,follows_style:true,no_written_answer:true})}]}]});
+  };
+  const result=await generatePersonalIllustration(fields,"Naruto anime",{apiKey:"sk-test-only-not-a-real-credential",fetch:provider});assert.equal(calls,2);assert.equal(result.bytes.length,68);
+  calls=0;
+  await assert.rejects(generatePersonalIllustration(fields,"Naruto",{apiKey:"synthetic",fetch:async()=>{calls++;return Response.json({error:{code:"insufficient_quota",message:"never surface this raw text"}},{status:429});}}),/insufficient_quota/);assert.equal(calls,1);
+  await assert.rejects(generatePersonalIllustration(fields,"Naruto",{apiKey:"synthetic",fetch:async url=>String(url).endsWith("generations")?Response.json({data:[{b64_json:imageFixture}]}):Response.json({status:"completed",output:[{content:[{type:"output_text",text:JSON.stringify({depicts_meaning:false,follows_style:true,no_written_answer:true})}]}]})}),/PERSONAL_IMAGE_REVIEW_FAILED/);
+  assert.throws(()=>decodeIllustration("aHRtbA=="),/PERSONAL_IMAGE_INVALID/);
+  const abort=new AbortController();calls=0;await assert.rejects(generatePersonalIllustration(fields,"Naruto",{apiKey:"synthetic",signal:abort.signal,fetch:async()=>{calls++;abort.abort();return Response.json({data:[{b64_json:imageFixture}]});}}),/CANCELLED/);assert.equal(calls,1);
+});
+
+test("Personal reviewed illustration attachment is durable/idempotent and preserves all card schedules, history and previous media", async () => {
+  const f=fixture(),api=f.open();
+  try {
+    const d=await deck(api),n=await note(api,d);const sql=f.sql(),image=approvedImage(),id=randomUUID();
+    const before=JSON.stringify([sql.prepare("SELECT * FROM cards").all(),sql.prepare("SELECT * FROM events").all()]);
+    const saved=await api.collection.attachIllustration(n.id,n.version,id,image);assert.equal(saved.version,n.version+1);assert.match(saved.fields.image,new RegExp(id));
+    assert.deepEqual(await api.collection.download(id,"image/png"),image.bytes);
+    assert.equal((await api.collection.attachIllustration(n.id,n.version,id,image)).version,saved.version);assert.equal(sql.prepare("SELECT count(*) n FROM media").get()!.n,1);
+    const cards=await api.request(localOwner,`/notes/${n.id}/cards`,isCardPage);
+    const preview=await api.request(localOwner,`/cards/${cards.items[0].id}/presentation`,isPresentation);assert.match(JSON.stringify(preview),new RegExp(id));
+    const nextId=randomUUID();await assert.rejects(api.collection.attachIllustration(n.id,n.version,nextId,image));assert.equal(sql.prepare("SELECT count(*) n FROM media").get()!.n,1);
+    const replacement=await api.collection.attachIllustration(n.id,saved.version,nextId,image);assert.equal(replacement.media.filter(m=>m.kind==="image").length,1);assert.equal(sql.prepare("SELECT count(*) n FROM media").get()!.n,2);
+    assert.deepEqual(await api.collection.download(id,"image/png"),image.bytes);assert.equal((await api.collection.illustrationPreferences(nextId)).style,image.style);
+    assert.equal(JSON.stringify([sql.prepare("SELECT * FROM cards").all(),sql.prepare("SELECT * FROM events").all()]),before);
+    assert.doesNotMatch(JSON.stringify(sql.prepare("SELECT * FROM media").all()),/apiKey|Authorization|sk-test/);
+    const reopened=f.reopen();assert.equal((await reopened.request(localOwner,`/notes/${n.id}`,isNote)).fields.image,replacement.fields.image);
+  } finally {f.close();}
 });

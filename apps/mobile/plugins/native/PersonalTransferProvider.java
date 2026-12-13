@@ -36,6 +36,9 @@ public final class PersonalTransferProvider extends ContentProvider {
                 try (OutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])) {
                     JSONObject status = new JSONObject(); status.put("format", "memory-loop-personal-transfer-status"); status.put("version", 1);
                     status.put("package", getContext().getPackageName()); status.put("database_exists", database().isFile());
+                    // Read-only, bounded counters help diagnose cold file I/O.
+                    // They never include collection contents or credentials.
+                    status.put("storage_diagnostics", PersonalStorageModule.diagnostics());
                     if (database().isFile()) try (SQLiteDatabase db = SQLiteDatabase.openDatabase(database().getPath(), null, SQLiteDatabase.OPEN_READONLY)) {
                         db.execSQL("BEGIN");
                         try {

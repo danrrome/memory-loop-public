@@ -28,6 +28,7 @@ export type RecallCount = {
 export type CompositionKey =
   "new" | "learning" | "young" | "mature" | "relearning";
 export type Statistics = {
+  addedUnknown?: number;
   scope: { deckId: string | null; name: string; includesDeleted: boolean };
   range: {
     period: Period;
@@ -106,6 +107,7 @@ export function isStatistics(value: unknown): value is Statistics {
     ].every((k) => Object.hasOwn(value, k))
   )
     return false;
+  if (value.addedUnknown !== undefined && !count(value.addedUnknown)) return false;
   const s = value as unknown as Statistics,
     r = s.range;
   if (

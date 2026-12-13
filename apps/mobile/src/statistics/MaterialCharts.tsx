@@ -9,9 +9,11 @@ import type { Statistics } from "./types";
 export function MaterialCharts({
   added,
   daily,
+  addedUnknown = 0,
 }: {
   added: Statistics["added"];
   daily: Statistics["daily"];
+  addedUnknown?: number;
 }) {
   const t = useMessages(),
     notes = useMemo(() => groupDays(added, ["notes"]), [added]),
@@ -30,6 +32,7 @@ export function MaterialCharts({
         <AppText variant="title" testID="added-total">
           {noteTotal}
         </AppText>
+        {addedUnknown > 0 ? <AppText muted>{t("personal_statistics_unknown_added", { count: addedUnknown })}</AppText> : null}
         <StackedBars
           testID="added-bars"
           alignEnd

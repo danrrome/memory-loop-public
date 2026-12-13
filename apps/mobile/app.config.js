@@ -32,7 +32,7 @@ module.exports = ({ config }) => {
       allowBackup: false,
       blockedPermissions: ['android.permission.RECORD_AUDIO', 'android.permission.READ_EXTERNAL_STORAGE', 'android.permission.WRITE_EXTERNAL_STORAGE',
         'android.permission.SYSTEM_ALERT_WINDOW', 'android.permission.VIBRATE'] },
-    // Только публичный адрес. Ключи и токены не являются конфигурацией приложения.
+    // Personal uses no hosted account settings. Provider credentials are never app configuration.
     extra: { ...config.extra, edition, environment, apiBaseUrl, supabaseUrl, supabasePublishableKey,
       ...(projectId ? { eas: { projectId } } : {}) },
   };

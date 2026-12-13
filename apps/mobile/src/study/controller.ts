@@ -20,6 +20,7 @@ import {
 } from "./review-action";
 import type { CardPresentation } from '../cards/types';
 import { isPresentation } from '../cards/validate';
+import { recordPersonalTiming } from "../personal/timings";
 export type StudyStatus =
   | "loading"
   | "front"
@@ -96,6 +97,7 @@ export class StudyController {
   }
   async load() {
     if (this.state.pending || this.sending) return;
+    const started = performance.now();
     const revision = ++this.revision;
     this.publish({ status: "loading", queue: null, error: null, revealedAnswer:null });
     try {
@@ -104,8 +106,10 @@ export class StudyController {
         studyPath(this.scope),
         isQueue,
       );
-      if (this.active && revision === this.revision)
+      if (this.active && revision === this.revision) {
+        recordPersonalTiming("study_next", performance.now() - started);
         this.publish({ status: q.card ? "front" : "complete", queue: q });
+      }
     } catch (e) {
       if (this.active && revision === this.revision)
         this.publish({
@@ -147,7 +151,7 @@ export class StudyController {
     this.publish({ status: "saving", pending, error: null });
     await this.send(true);
   }
-  private async accept(receipt: ReviewReceipt, pending: PendingReview) {
+  private async accept(receipt: ReviewReceipt, pending: PendingReview, saveStarted?: number) {
     if (!matchesReceipt(receipt, pending))
       throw new ProductApiFailure("INVALID_RESPONSE", true);
     if (!this.seen.has(receipt.review_id)) {
@@ -155,6 +159,7 @@ export class StudyController {
       this.publish({ answered: this.state.answered + 1 });
     }
     await this.store.clear(this.owner, pending.body.review_id);
+    if (saveStarted !== undefined) recordPersonalTiming("study_save", performance.now() - saveStarted);
     if (pending.body.typing?.give_up) {
       let answer = this.state.queue?.card?.id === receipt.card_id ? this.state.queue.card.presentation : null;
       if (!answer) {
@@ -211,6 +216,7 @@ export class StudyController {
     const pending = this.state.pending;
     if (!pending || this.sending) return;
     this.sending = true;
+    const saveStarted = performance.now();
     this.publish({ status: "saving", error: null });
     try {
       await this.store.write(pending);
@@ -224,7 +230,9 @@ export class StudyController {
         key: pending.body.review_id,
       });
       this.sending = false;
-      await this.accept(r, pending);
+      await this.accept(r, pending, saveStarted);
+      if (this.active && ["front", "complete", "answered"].includes(this.state.status))
+        recordPersonalTiming("study_total", performance.now() - saveStarted);
     } catch (e) {
       if (
         firstAttempt &&

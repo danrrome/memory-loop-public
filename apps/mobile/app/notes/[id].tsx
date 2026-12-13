@@ -1,4 +1,5 @@
 import { isPersonal } from "../../src/personal/edition";
+import { PersonalImagePanel } from "../../src/personal/PersonalImagePanel";
 import {RepairScreenshot} from "../../src/notes/RepairScreenshot";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { GenerateMedia } from "../../src/jobs/GenerateMedia";
@@ -27,6 +28,7 @@ export default function NoteDetail() {
           </AppText>
           {!isPersonal ? <RepairScreenshot note={note}/> : null}
           {!isPersonal && !note.inactive_reason ? <GenerateMedia note={note} /> : null}
+          {isPersonal ? <PersonalImagePanel note={note} onSaved={()=>void remote.refresh()}/> : null}
           <AppText muted>
             {decks.items.find((d) => d.id === note.deck_id)?.path}
           </AppText>

@@ -129,7 +129,7 @@ export default function Statistics() {
           <RetentionChart recall={s.recall} />
           <RatingsChart ratings={s.ratings} />
           <ForecastChart forecast={s.forecast} />
-          <MaterialCharts added={s.added} daily={s.daily} />
+          <MaterialCharts addedUnknown={s.addedUnknown} added={s.added} daily={s.daily} />
         </>
       ) : null}
     </Screen>

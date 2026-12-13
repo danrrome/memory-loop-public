@@ -13,23 +13,24 @@ export class PersonalProviderError extends Error {
   }
 }
 export function createPersonalOpenAIClient(options: PersonalProviderOptions) {
-  return { responses: { async create(body: Record<string, unknown>) {
+  async function request(path: "responses" | "images/generations", body: Record<string, unknown>) {
     if (!options.apiKey) throw new PersonalProviderError("PERSONAL_KEY_REQUIRED", 401);
     if (options.signal?.aborted) throw new PersonalProviderError("CANCELLED", 499);
     const controller = new AbortController();
     const cancel = () => controller.abort();
     options.signal?.addEventListener("abort", cancel);
-    const timer = setTimeout(cancel, 120_000);
+    const timer = setTimeout(cancel, path === "responses" ? 120_000 : 180_000);
     try {
-      const response = await (options.fetch || fetch)("https://api.openai.com/v1/responses", {
+      const response = await (options.fetch || fetch)("https://api.openai.com/v1/" + path, {
         method: "POST", redirect: "error", signal: controller.signal,
         headers: { Authorization: "Bearer " + options.apiKey, "Content-Type": "application/json" },
-        body: JSON.stringify({ ...body, store: false, stream: false }),
+        body: JSON.stringify(path === "responses" ? { ...body, store: false, stream: false } : body),
       });
-      if (Number(response.headers.get("content-length")) > 4 * 1024 * 1024)
+      const maximum = (path === "responses" ? 4 : 16) * 1024 * 1024;
+      if (Number(response.headers.get("content-length")) > maximum)
         throw new PersonalProviderError("PERSONAL_PROVIDER_RESPONSE_INVALID", 502);
       const text = await response.text();
-      if (text.length > 4 * 1024 * 1024) throw new PersonalProviderError("PERSONAL_PROVIDER_RESPONSE_INVALID", 502);
+      if (text.length > maximum) throw new PersonalProviderError("PERSONAL_PROVIDER_RESPONSE_INVALID", 502);
       let result;
       try { result = JSON.parse(text); }
       catch { throw new PersonalProviderError("PERSONAL_PROVIDER_RESPONSE_INVALID", 502); }
@@ -40,6 +41,11 @@ export function createPersonalOpenAIClient(options: PersonalProviderOptions) {
           throw new PersonalProviderError(code, response.status);
         throw new PersonalProviderError(response.status === 401 ? "PERSONAL_KEY_REJECTED"
           : response.status === 429 ? "RATE_LIMITED" : "PERSONAL_PROVIDER_UNAVAILABLE", response.status);
+      }
+      if (path === "images/generations") {
+        if (!Array.isArray(result.data) || result.data.length !== 1 || typeof result.data[0]?.b64_json !== "string")
+          throw new PersonalProviderError("PERSONAL_PROVIDER_RESPONSE_INVALID", 502);
+        return result;
       }
       if (!["completed", "incomplete"].includes(result.status))
         throw new PersonalProviderError("PERSONAL_PROVIDER_RESPONSE_INVALID", 502);
@@ -55,5 +61,7 @@ export function createPersonalOpenAIClient(options: PersonalProviderOptions) {
     } finally {
       clearTimeout(timer); options.signal?.removeEventListener("abort", cancel);
     }
-  } } };
+  }
+  return { responses: { create: (body: Record<string, unknown>) => request("responses", body) },
+    images: { generate: (body: Record<string, unknown>) => request("images/generations", body) } };
 }

@@ -1,4 +1,3 @@
-import { isPersonal } from "../../src/personal/edition";
 import { useMessages } from "../../src/product/i18n";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Tabs } from "expo-router";
@@ -54,7 +53,7 @@ export default function TabLayout() {
       <Tabs.Screen name="library" options={{ title: t("cards_30c92f") }} />
       <Tabs.Screen
         name="statistics"
-        options={{ title: t("statistics_ab703a"), href: isPersonal ? null : undefined }}
+        options={{ title: t("statistics_ab703a") }}
       />
       <Tabs.Screen name="profile" options={{ title: t("profile_956a22") }} />
     </Tabs>

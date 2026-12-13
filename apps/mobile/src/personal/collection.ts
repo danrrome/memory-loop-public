@@ -12,6 +12,11 @@ import { reverseClueLeaks, validateVocabularyHint } from "../../../../src/vocabu
 import { personalQuality } from "./ai-quality";
 import { createFields } from "../notes/draft";
 import type { PersonalSuggestion } from "./ai-types";
+import { localStatistics } from "./statistics";
+import { messages } from "../locales/messages";
+import { assertIllustration, type PersonalIllustration } from "./image-generation";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 
 export const localOwner = "memory-loop-personal";
 export const initialProfile: ProductProfile = {
@@ -83,6 +88,44 @@ export class LocalCollection {
     return JSON.parse(row!.value);
   }
   async open() { await this.request("/me"); }
+  async illustrationPreferences(mediaId?: string) {
+    await this.tail; await this.initialize();
+    const preferred = await this.db.getFirstAsync<{value:string}>("SELECT value FROM metadata WHERE key='personal-image-style'");
+    const media = mediaId ? await this.db.getFirstAsync<{mime:string;provenance:string}>("SELECT mime,provenance FROM media WHERE id=?",mediaId) : null;
+    let style = ""; try { style = JSON.parse(media?.provenance || "{}").style || ""; } catch {}
+    return { style: style || preferred?.value || "", mime: media?.mime || "" };
+  }
+  /** Only the local reviewed generator calls this method. Store immutable media
+   * before publishing the new note reference, in the durable transaction queue.
+   * An uncertain retry reuses its asset ID; it never buys another generation. */
+  async attachIllustration(noteId: string, version: number, assetId: string, image: PersonalIllustration): Promise<Note> {
+    const operation = async () => {
+      await this.initialize(); assertIllustration(image.bytes);
+      if (!/^[a-f0-9-]{36}$/.test(assetId) || !image.style.trim() || image.style.length > 4000 ||
+          ![image.review?.depicts_meaning,image.review?.follows_style,image.review?.no_written_answer].every(v=>v===true)) fail();
+      const hash = bytesToHex(sha256(image.bytes)), tag = `<img src="${assetId}">`;
+      await this.db.execAsync("BEGIN IMMEDIATE");
+      try {
+        const n = await this.note(noteId), fields = JSON.parse(n.fields);
+        const previous = await this.db.getFirstAsync<{ sha256: string }>("SELECT sha256 FROM media WHERE id=?", assetId);
+        if (fields.image === tag && previous?.sha256 === hash) { await this.db.execAsync("COMMIT"); return this.noteDto(n); }
+        if (n.note_type !== "english_context" || n.version !== version || previous) fail("STALE_VERSION");
+        const stored = await this.media.write(assetId, image.bytes, "image/png");
+        if (stored && (stored.sha256 !== hash || stored.byte_size !== image.bytes.length)) fail("INVALID_RESPONSE");
+        const provenance = { source: "generated", model: image.model, style: image.style, review: image.review };
+        await this.db.runAsync("INSERT INTO media(id,mime,file_name,sha256,byte_size,source_path,provenance) VALUES(?,?,?,?,?,?,?)",
+          assetId, "image/png", stored?.file_name ?? null, hash, image.bytes.length, assetId, JSON.stringify(provenance));
+        const refs = JSON.parse(n.media).filter((ref: {kind:string;field:string})=>!(ref.kind==="image" && ref.field==="image"));
+        refs.push({id:assetId,kind:"image",field:"image"});
+        await this.db.runAsync("UPDATE notes SET fields=?,media=?,version=version+1 WHERE id=?",
+          JSON.stringify({...fields,image:tag}), JSON.stringify(refs), n.id);
+        await this.db.runAsync("INSERT OR REPLACE INTO metadata(key,value) VALUES('personal-image-style',?)",image.style);
+        const result = this.noteDto(await this.note(noteId));
+        await this.db.execAsync("COMMIT"); return result;
+      } catch (error) { await this.db.execAsync("ROLLBACK"); throw error; }
+    };
+    const next = this.tail.then(operation,operation); this.tail = next.catch(()=>{}); return next;
+  }
   async storeReviewedSuggestion(suggestion: PersonalSuggestion) {
     // This method is called by the local assistant after independent review,
     // never by the public JSON route. Only a matching stored result can be used.
@@ -246,6 +289,11 @@ export class LocalCollection {
       await this.db.runAsync("UPDATE metadata SET value=? WHERE key='profile'", JSON.stringify(next));
       return next;
     }
+    if (path === "/statistics" && method === "GET") {
+      const filter = await this.scope(url), p = await this.profile();
+      const deckId = url.searchParams.get("deck_id");
+      return localStatistics(this.db, url.searchParams, filter, deckId ? (await this.deck(deckId)).path : messages(p.interface_language)("whole_collection_018a13"), at, p.study_time_zone);
+    }
     if (path === "/decks" && method === "GET") {
       const rows = await this.db.getAllAsync<DeckRow>("SELECT * FROM decks ORDER BY id LIMIT 100 OFFSET ?", Number(url.searchParams.get("cursor") || 0));
       return { items: await Promise.all(rows.map(d => this.deckDto(d, at))), next_cursor: rows.length === 100 ? String(Number(url.searchParams.get("cursor") || 0) + 100) : null };
@@ -317,6 +365,9 @@ export class LocalCollection {
       for (const ref of refs) if (!ref || !["image", "audio"].includes(ref.kind) || typeof ref.field !== "string" || !await this.db.getFirstAsync("SELECT id FROM media WHERE id=?", String(ref.id))) fail();
       await this.db.runAsync("INSERT INTO notes(deck_id,note_type,fields,word,media,rendering) VALUES(?,?,?,?,?,?)", id(body.deck_id), body.note_type, JSON.stringify(fields), plain(fields.word || fields.Expression || fields.Question), JSON.stringify(refs), JSON.stringify(rendering));
       const row = await this.db.getFirstAsync<NoteRow>("SELECT * FROM notes WHERE id=last_insert_rowid()");
+      // Store creation time in the already journaled metadata table. This
+      // avoids inventing old dates or changing the portable SQLite schema.
+      await this.db.runAsync("INSERT INTO metadata(key,value) VALUES(?,?)", "note-created:" + row!.id, at.toISOString());
       const ords = body.note_type === "english_context" ? [0, 1, 2, 3] : body.note_type === "japanese_kiku" ? [100] : [200];
       for (const ord of ords) await this.db.runAsync("INSERT INTO cards(note_id,ord,state,due,memory) VALUES(?,?,0,?,?)", row!.id, ord, at.toISOString(), JSON.stringify(freshMemory(at)));
       return this.noteDto(row!);

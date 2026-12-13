@@ -39,7 +39,7 @@ export function personalAiError(error: unknown): string {
   if (["VOCABULARY_CONTEXT_REQUIRED", "VOCABULARY_QUALITY_REJECTED"].includes(code)) return String(e.message).slice(0, 1000);
   return ({ PERSONAL_KEY_REQUIRED: "personal_ai_key_required", PERSONAL_KEY_REJECTED: "personal_ai_key_rejected",
     PERSONAL_KEY_FORMAT: "personal_ai_key_format", VOCABULARY_PROVIDER_CREDITS: "personal_ai_credits",
-    insufficient_quota: "personal_ai_credits", RATE_LIMITED: "personal_ai_rate_limited",
+    insufficient_quota: "personal_ai_credits", billing_hard_limit_reached: "personal_ai_credits", credits_exhausted: "personal_ai_credits", RATE_LIMITED: "personal_ai_rate_limited",
     PERSONAL_PROVIDER_TIMEOUT: "personal_ai_timeout", CANCELLED: "personal_ai_cancelled",
   } as Record<string, string>)[code] || "personal_ai_failed";
 }

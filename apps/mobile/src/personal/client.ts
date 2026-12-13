@@ -1,5 +1,6 @@
 import { AuthenticatedClient, ProductApiFailure, type MutationIntent } from "../api/authenticated-client";
 import { LocalCollection, localOwner } from "./collection";
+import { recordPersonalTiming } from "./timings";
 
 // Reuse the existing typed screens and study controller. All public operations
 // below terminate in SQLite; the defensive fetcher also rejects any accidental
@@ -12,8 +13,10 @@ export class PersonalClient extends AuthenticatedClient {
   override async request<T>(owner: string, path: string, validate: (value: unknown) => value is T, intent?: MutationIntent, options: Parameters<AuthenticatedClient["request"]>[4] = {}): Promise<T> {
     if (owner !== localOwner) throw new ProductApiFailure("FORBIDDEN");
     if (options?.signal?.aborted) throw new ProductApiFailure("CANCELLED");
+    const started = performance.now();
     const result = await this.collection.request(path, intent, options?.upload ? { bytes: options.upload, mime: options.uploadMime || "application/zip" } : undefined);
     if (result !== undefined && !validate(result)) throw new ProductApiFailure("INVALID_RESPONSE", Boolean(intent));
+    if (intent && path.split("?")[0] === "/reviews") recordPersonalTiming("review_write", performance.now() - started);
     return result as T;
   }
   override async read<T>(owner: string, path: string, validate: (value: unknown) => value is T, options: Parameters<AuthenticatedClient["read"]>[3] = {}) {
