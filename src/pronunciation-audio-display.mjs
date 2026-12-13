@@ -16,8 +16,7 @@ export function renderPronunciationAudioInfo(audioMetadata, audio = "") {
       const language = metadata.accent || "язык не указан";
       return `<span class="audio-info-label">AI-озвучка · ${escapeHtml(language)}</span><small>Синтетический голос: ${escapeHtml(metadata.provider || "AI")} · ${escapeHtml(metadata.model || "модель не указана")}</small>`;
     }
-    const nonUk = metadata.isUk ? "" : " · не UK";
-    const label = `Живая запись · ${metadata.accent || "страна/акцент не указаны"}${nonUk}`;
+    // Keep source attribution without describing a natural voice or its accent.
     const details = [];
     if (metadata.author) details.push(`автор: ${escapeHtml(metadata.author)}`);
     if (metadata.license) {
@@ -30,7 +29,7 @@ export function renderPronunciationAudioInfo(audioMetadata, audio = "") {
       ? `<a href="${escapeHtml(metadata.sourceUrl)}" target="_blank" rel="noopener noreferrer">Wikimedia Commons</a>`
       : "Wikimedia Commons";
     const attribution = details.length ? ` · ${details.join(" · ")}` : "";
-    return `<span class="audio-info-label">${escapeHtml(label)}</span><small>Источник: ${source}${attribution}</small>`;
+    return `<small>Источник: ${source}${attribution}</small>`;
   }
   if (metadata.status === "missing") {
     return '<span class="audio-info-label audio-info-unavailable">Озвучка не найдена в открытых источниках.</span>';
@@ -39,7 +38,8 @@ export function renderPronunciationAudioInfo(audioMetadata, audio = "") {
     return '<span class="audio-info-label audio-info-unavailable">Озвучка временно не получена: источник был недоступен.</span>';
   }
   if (String(audio || "").trim()) {
-    return '<span class="audio-info-label audio-info-unavailable">Импортированная запись: страна и акцент не подтверждены.</span>';
+    // Imported audio needs no provenance warning; its media reference is unchanged.
+    return "";
   }
   return '<span class="audio-info-label audio-info-unavailable">Озвучка ещё не проверена.</span>';
 }
