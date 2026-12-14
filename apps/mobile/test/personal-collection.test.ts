@@ -54,6 +54,54 @@ const note = (api: PersonalClient, d: Deck, word = "glow") => write(api, "POST",
 const queue = (api: PersonalClient, d: Deck) => api.request(localOwner, `/study/next?deck_id=${d.id}&include_children=true`, isQueue);
 const body = (q: StudyQueue, rating: 1 | 3 | 4 = 4): ReviewBody => ({ review_id: randomUUID(), card_id: q.card!.id, expected_version: q.card!.version, expected_note_version: q.card!.note_version, rating, ...(q.card!.template_key === "english_typing" ? { typing: { answer: q.card!.presentation.typing!.answer, give_up: false } } : {}) });
 
+test("saved illustration styles survive reopen, stay bounded and preserve all study and media rows", async () => {
+  const f=fixture(), api=f.open(), originalFetch=globalThis.fetch;
+  try {
+    const d=await deck(api);await note(api,d);
+    const tables=["decks","notes","cards","events","receipts","media"];
+    const before=tables.map(table=>f.sql().prepare(`SELECT * FROM ${table} ORDER BY 1`).all());
+    // Any accidental provider call fails the test. These are real metadata
+    // transactions against SQLite, not mocked preference storage.
+    globalThis.fetch=async()=>{throw Error("Style selection must stay offline");};
+    assert.deepEqual(await api.collection.saveIllustrationStyle("  Naruto anime  "),["Naruto anime"]);
+    await Promise.all(Array.from({length:10},(_,i)=>api.collection.saveIllustrationStyle(`Style ${i}`)));
+    const selected=await api.collection.saveIllustrationStyle("Style 5");
+    assert.equal(selected.length,8);assert.equal(selected[0],"Style 5");assert.equal(new Set(selected).size,8);
+    assert.deepEqual(await api.collection.saveIllustrationStyle(" Style 5 "),selected);
+    assert.deepEqual(tables.map(table=>f.sql().prepare(`SELECT * FROM ${table} ORDER BY 1`).all()),before);
+    const reopened=f.reopen(), preferences=await reopened.collection.illustrationPreferences();
+    assert.equal(preferences.style,"Style 5");assert.deepEqual(preferences.styles,selected);
+  } finally {globalThis.fetch=originalFetch;f.close();}
+});
+
+test("single-style collections remain compatible and the selected style overrides older image provenance",async()=>{
+  const f=fixture(),api=f.open();
+  try {
+    await api.collection.open();
+    f.sql().prepare("INSERT INTO metadata(key,value) VALUES('personal-image-style',?)").run("Naruto anime");
+    const asset=randomUUID();
+    f.sql().prepare("INSERT INTO media(id,mime,provenance) VALUES(?,?,?)").run(asset,"image/png",JSON.stringify({style:"Old watercolor"}));
+    const preferences=await api.collection.illustrationPreferences(asset);
+    assert.equal(preferences.style,"Naruto anime");assert.deepEqual(preferences.styles,["Naruto anime"]);
+    assert.equal(preferences.mime,"image/png");
+    await api.collection.saveIllustrationStyle("Ink drawing");
+    assert.deepEqual((await api.collection.illustrationPreferences(asset)).styles,["Ink drawing","Naruto anime"]);
+  } finally {f.close();}
+});
+
+test("a failed style transaction rolls back both preference records and does not poison the queue",async()=>{
+  const f=fixture(),api=f.open();
+  try {
+    await api.collection.saveIllustrationStyle("Naruto anime");
+    for(const invalid of [" ","x".repeat(4001)]) await assert.rejects(api.collection.saveIllustrationStyle(invalid));
+    f.sql().exec("CREATE TRIGGER fail_style BEFORE INSERT ON metadata WHEN NEW.key='personal-image-styles' BEGIN SELECT RAISE(ABORT,'synthetic write failure'); END;");
+    await assert.rejects(api.collection.saveIllustrationStyle("Watercolor"));
+    assert.deepEqual((await api.collection.illustrationPreferences()).styles,["Naruto anime"]);
+    f.sql().exec("DROP TRIGGER fail_style");
+    assert.deepEqual(await api.collection.saveIllustrationStyle("Ink drawing"),["Ink drawing","Naruto anime"]);
+  } finally {f.close();}
+});
+
 test("reviewed Personal suggestions bind fields and deck, preserve markup, and save idempotently without credentials", async () => {
   const f = fixture(), api = f.open(), originalFetch = globalThis.fetch;
   globalThis.fetch = async () => Response.json({ query: { pages: [{ missing: true }] } });

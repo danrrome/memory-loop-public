@@ -88,12 +88,43 @@ export class LocalCollection {
     return JSON.parse(row!.value);
   }
   async open() { await this.request("/me"); }
+  /** Read only tiny preference records. Older collections may have just the
+   * original single style. Trim, deduplicate and bound the list to eight. */
+  private async savedIllustrationStyles() {
+    const rows = await this.db.getAllAsync<{key:string;value:string}>(
+      "SELECT key,value FROM metadata WHERE key IN ('personal-image-style','personal-image-styles')");
+    const preferred = rows.find(row=>row.key==="personal-image-style")?.value || "";
+    let stored: unknown = [];
+    try { stored = JSON.parse(rows.find(row=>row.key==="personal-image-styles")?.value || "[]"); } catch {}
+    const values: unknown[] = [preferred,...(Array.isArray(stored) ? stored : [])];
+    return [...new Set(values.filter((v): v is string=>typeof v==="string" && !!v.trim() && v.length<=4000).map(v=>v.trim()))].slice(0,8);
+  }
+  /** Run inside a write transaction so selection and history commit together. */
+  private async rememberIllustrationStyle(style: string) {
+    const selected = style.trim(), previous = await this.savedIllustrationStyles();
+    const styles = [selected,...previous.filter(value=>value!==selected)].slice(0,8);
+    await this.db.runAsync("INSERT OR REPLACE INTO metadata(key,value) VALUES('personal-image-style',?)",selected);
+    await this.db.runAsync("INSERT OR REPLACE INTO metadata(key,value) VALUES('personal-image-styles',?)",JSON.stringify(styles));
+    return styles;
+  }
+  /** A normal durable metadata write, without provider calls or study changes. */
+  async saveIllustrationStyle(style: string) {
+    const operation = async () => {
+      if (typeof style!=="string" || !style.trim() || style.length>4000) fail();
+      await this.initialize(); await this.db.execAsync("BEGIN IMMEDIATE");
+      try {
+        const styles = await this.rememberIllustrationStyle(style);
+        await this.db.execAsync("COMMIT"); return styles;
+      } catch (error) { await this.db.execAsync("ROLLBACK"); throw error; }
+    };
+    const next = this.tail.then(operation,operation); this.tail = next.catch(()=>{}); return next;
+  }
   async illustrationPreferences(mediaId?: string) {
     await this.tail; await this.initialize();
-    const preferred = await this.db.getFirstAsync<{value:string}>("SELECT value FROM metadata WHERE key='personal-image-style'");
+    const styles = await this.savedIllustrationStyles();
     const media = mediaId ? await this.db.getFirstAsync<{mime:string;provenance:string}>("SELECT mime,provenance FROM media WHERE id=?",mediaId) : null;
     let style = ""; try { style = JSON.parse(media?.provenance || "{}").style || ""; } catch {}
-    return { style: style || preferred?.value || "", mime: media?.mime || "" };
+    return { style: styles[0] || style, styles, mime: media?.mime || "" };
   }
   /** Only the local reviewed generator calls this method. Store immutable media
    * before publishing the new note reference, in the durable transaction queue.
@@ -119,7 +150,7 @@ export class LocalCollection {
         refs.push({id:assetId,kind:"image",field:"image"});
         await this.db.runAsync("UPDATE notes SET fields=?,media=?,version=version+1 WHERE id=?",
           JSON.stringify({...fields,image:tag}), JSON.stringify(refs), n.id);
-        await this.db.runAsync("INSERT OR REPLACE INTO metadata(key,value) VALUES('personal-image-style',?)",image.style);
+        await this.rememberIllustrationStyle(image.style);
         const result = this.noteDto(await this.note(noteId));
         await this.db.execAsync("COMMIT"); return result;
       } catch (error) { await this.db.execAsync("ROLLBACK"); throw error; }
