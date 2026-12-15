@@ -6,6 +6,10 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
+## Meaning-first illustrations in Personal 0.6.9
+
+The shared planner compares scene choices, researches public references and independently reviews the selected subject, props and setting before rendering. A separate visual review checks the result against that plan. Source links are shown beside the preview. Additional requests use provider credit and time. A failed check keeps your previous image. Live generation through this version remains unverified.
+
 ## Personal 0.6.7
 
 The current source includes local statistics, a branded automatic-startup screen, a private media-directory index and the illustration workflow. After saving an English note with its meaning, open its details, enter a style, generate a preview and confirm saving it. Live provider image generation was not verified for this release; see the release notes for completed checks and limitations.
