@@ -1,4 +1,5 @@
 {
+  "illustration_scene_sources": "Scene references",
   "personal_image_title": "Word illustration",
   "personal_image_help": "Describe a style. The app creates an image from the word meaning and example, then checks it. Requests use your OpenAI balance.",
   "personal_image_movie_help": "Movies keeps the original film frame. Use a regular deck for an educational illustration.",

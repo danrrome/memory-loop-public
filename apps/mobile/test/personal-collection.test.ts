@@ -22,7 +22,6 @@ import { emptyDraft, createFields } from "../src/notes/draft";
 import { personalQuality } from "../src/personal/ai-quality";
 import { isStatistics, type Statistics } from "../src/statistics/types";
 import { decodeIllustration, generatePersonalIllustration } from "../src/personal/image-generation";
-import { vocabularyImageRequest } from "../../../src/vocabulary-image-core.mjs";
 
 // Use real SQLite and actual files, not a mocked database. All test data is
 // synthetic and stays under the project's ignored tmp directory.
@@ -328,23 +327,28 @@ test("Personal statistics uses the study timezone across midnight and DST, with 
 const imageFixture = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII=";
 const approvedImage = () => ({bytes:decodeIllustration(imageFixture),model:"gpt-image-1.5",style:"Naruto anime, warm colors",review:{depicts_meaning:true as const,follows_style:true as const,no_written_answer:true as const}});
 
-test("Personal image generation sends the style directly, independently reviews PNG and never retries rejected or credit-limited requests", async () => {
+test("Personal image generation plans and reviews the scene before rendering, without retrying provider failures", async () => {
   const fields={word:"palisade",meaning_en:"A strong fence made from wooden stakes",sentence:"A palisade surrounds the village."};
-  const request=vocabularyImageRequest(fields,"Naruto anime, expressive linework");assert.match(request.prompt,/Naruto/);assert.match(request.prompt,/palisade/);
-  let calls=0;
+  let calls=0, renders=0, rejectVision=false;
   const provider=async (url: RequestInfo | URL, options?: RequestInit) => {
     calls++;assert.match(String(url),/^https:\/\/api\.openai\.com\/v1\/(images\/generations|responses)$/);assert.equal(options?.redirect,"error");
     const body=JSON.parse(String(options?.body));assert.doesNotMatch(JSON.stringify(body),/sk-test-only/);
-    if(String(url).endsWith("generations")){assert.equal(body.n,1);assert.match(body.prompt,/Naruto/);return Response.json({data:[{b64_json:imageFixture}]});}
-    assert.match(JSON.stringify(body.input),/input_image/);
-    return Response.json({status:"completed",output:[{content:[{type:"output_text",text:JSON.stringify({depicts_meaning:true,follows_style:true,no_written_answer:true})}]}]});
+    if(String(url).endsWith("generations")){renders++;assert.equal(body.n,1);assert.match(body.prompt,/Naruto/);return Response.json({data:[{b64_json:imageFixture}]});}
+    const value=body.text.format.name==='vocabulary_image_plan'
+      ? {exact_sense:'A fence of wooden stakes',reference_kind:'public_world',alternatives:['A close view of a timber palisade','Workers placing wooden stakes'],selection_reason:'Wooden stakes directly show the meaning.',scene:'A palisade with tall wooden stakes',setting:'Naruto village, a plausible fence',avoid:['Answer labels'],source_urls:['https://example.org/palisade']}
+      : body.text.format.name==='vocabulary_image_plan_review'
+        ? {exact_meaning:true,best_fit:true,consistent_setting:true,supported_reference:true,issues:[]}
+        : {depicts_meaning:!rejectVision,follows_style:true,no_written_answer:true,matches_plan:true,consistent_setting:true};
+    return Response.json({status:'completed',output:[{type:'web_search_call',action:{sources:[{url:'https://example.org/palisade'}]}},{type:'message',content:[{type:'output_text',text:JSON.stringify(value)}]}]});
   };
-  const result=await generatePersonalIllustration(fields,"Naruto anime",{apiKey:"sk-test-only-not-a-real-credential",fetch:provider});assert.equal(calls,2);assert.equal(result.bytes.length,68);
+  const result=await generatePersonalIllustration(fields,"Naruto anime",{apiKey:"sk-test-only-not-a-real-credential",fetch:provider});assert.equal(calls,4);assert.equal(renders,1);assert.equal(result.bytes.length,68);
   calls=0;
   await assert.rejects(generatePersonalIllustration(fields,"Naruto",{apiKey:"synthetic",fetch:async()=>{calls++;return Response.json({error:{code:"insufficient_quota",message:"never surface this raw text"}},{status:429});}}),/insufficient_quota/);assert.equal(calls,1);
-  await assert.rejects(generatePersonalIllustration(fields,"Naruto",{apiKey:"synthetic",fetch:async url=>String(url).endsWith("generations")?Response.json({data:[{b64_json:imageFixture}]}):Response.json({status:"completed",output:[{content:[{type:"output_text",text:JSON.stringify({depicts_meaning:false,follows_style:true,no_written_answer:true})}]}]})}),/PERSONAL_IMAGE_REVIEW_FAILED/);
+  rejectVision=true;
+  await assert.rejects(generatePersonalIllustration(fields,"Naruto",{apiKey:"synthetic",fetch:provider}),/PERSONAL_IMAGE_REVIEW_FAILED/);
+  assert.equal(renders,2);
   assert.throws(()=>decodeIllustration("aHRtbA=="),/PERSONAL_IMAGE_INVALID/);
-  const abort=new AbortController();calls=0;await assert.rejects(generatePersonalIllustration(fields,"Naruto",{apiKey:"synthetic",signal:abort.signal,fetch:async()=>{calls++;abort.abort();return Response.json({data:[{b64_json:imageFixture}]});}}),/CANCELLED/);assert.equal(calls,1);
+  const abort=new AbortController();calls=0;await assert.rejects(generatePersonalIllustration(fields,"Naruto",{apiKey:"synthetic",signal:abort.signal,fetch:async()=>{calls++;abort.abort();return Response.json({status:'completed'});}}),/CANCELLED/);assert.equal(calls,1);
 });
 
 test("Personal reviewed illustration attachment is durable/idempotent and preserves all card schedules, history and previous media", async () => {

@@ -1,8 +1,8 @@
-import { vocabularyImageRequest, reviewVocabularyImage, type ImageReview } from "../../../../src/vocabulary-image-core.mjs";
+import { planVocabularyImage, vocabularyImageRequest, reviewVocabularyImage, type ImageReview } from "../../../../src/vocabulary-image-core.mjs";
 import { createPersonalOpenAIClient, type PersonalProviderOptions } from "./openai-transport";
 import { imageDataUrl } from "./ai-assistant";
 
-export type PersonalIllustration = { bytes: Uint8Array; model: string; style: string; review: ImageReview };
+export type PersonalIllustration = { bytes: Uint8Array; model: string; style: string; review: ImageReview; sources?: string[] };
 /** Decode only bounded PNG data, not remote URLs or arbitrary provider text. */
 export function decodeIllustration(encoded: string): Uint8Array {
   if (!encoded || encoded.length > 12 * 1024 * 1024 || encoded.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))
@@ -28,12 +28,16 @@ export function assertIllustration(bytes: Uint8Array) {
 }
 export async function generatePersonalIllustration(fields: Record<string,string>, style: string,
   provider: PersonalProviderOptions, onReview?: () => void): Promise<PersonalIllustration> {
-  const request = vocabularyImageRequest(fields, style), client = createPersonalOpenAIClient(provider);
+  const client = createPersonalOpenAIClient(provider);
+  // Select and independently review the subject before purchasing a render.
+  // The same portable planner is used by Service; credentials stay on-device.
+  const plan = await planVocabularyImage(client, fields, style, provider.signal);
+  const request = vocabularyImageRequest(fields, style, plan);
   const response = await client.images.generate(request);
   const bytes = decodeIllustration(response.data[0].b64_json);
   if (provider.signal?.aborted) throw Error("CANCELLED");
   onReview?.();
-  const review = await reviewVocabularyImage(client, fields, style.trim(), imageDataUrl(bytes, "image/png"), provider.signal);
+  const review = await reviewVocabularyImage(client, fields, style.trim(), imageDataUrl(bytes, "image/png"), provider.signal, undefined, plan);
   if (provider.signal?.aborted) throw Error("CANCELLED");
-  return { bytes, model: request.model, style: style.trim(), review };
+  return { bytes, model: request.model, style: style.trim(), review, sources: plan.source_urls };
 }

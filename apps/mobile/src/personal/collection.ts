@@ -143,7 +143,7 @@ export class LocalCollection {
         if (n.note_type !== "english_context" || n.version !== version || previous) fail("STALE_VERSION");
         const stored = await this.media.write(assetId, image.bytes, "image/png");
         if (stored && (stored.sha256 !== hash || stored.byte_size !== image.bytes.length)) fail("INVALID_RESPONSE");
-        const provenance = { source: "generated", model: image.model, style: image.style, review: image.review };
+        const provenance = { source: "generated", model: image.model, style: image.style, review: image.review, sources: image.sources || [] };
         await this.db.runAsync("INSERT INTO media(id,mime,file_name,sha256,byte_size,source_path,provenance) VALUES(?,?,?,?,?,?,?)",
           assetId, "image/png", stored?.file_name ?? null, hash, image.bytes.length, assetId, JSON.stringify(provenance));
         const refs = JSON.parse(n.media).filter((ref: {kind:string;field:string})=>!(ref.kind==="image" && ref.field==="image"));

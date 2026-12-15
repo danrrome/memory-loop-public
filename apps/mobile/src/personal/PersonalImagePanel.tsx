@@ -15,6 +15,7 @@ import { personalClient } from "./runtime";
 import { personalAiError, imageDataUrl } from "./ai-assistant";
 import { generatePersonalIllustration, type PersonalIllustration } from "./image-generation";
 import type { MessageKey } from "../locales/messages";
+import { IllustrationSources } from "../notes/IllustrationSources";
 
 /** Generate, inspect, then explicitly attach. The current image is never
  * replaced by a loading placeholder or by an unreviewed provider response. */
@@ -99,6 +100,7 @@ export function PersonalImagePanel({ note, onSaved }: { note: Note; onSaved(): v
       {result ? <>
         <AppText>{t("personal_image_preview")}</AppText>
         <Image source={{uri:result.preview}} style={{width:"100%",aspectRatio:1,borderRadius:12}} resizeMode="contain" accessibilityLabel={t("personal_image_preview")}/>
+        <IllustrationSources sources={result.image.sources}/>
         <AppButton label={t("personal_image_save")} loading={saving} disabled={saving || busy || savingStyle} onPress={()=>void save()}/>
       </> : null}
       {error ? <AppText accessibilityRole="alert">{t(error)}</AppText> : null}

@@ -1,6 +1,8 @@
 const { getDefaultConfig } = require('expo/metro-config');
 const path = require('node:path');
 const config = getDefaultConfig(__dirname);
+// Keep release bundle transformation within the workstation memory budget.
+config.maxWorkers = 1;
 // Share only the existing pure source modules. Do not watch collections,
 // backups, keys, or the rest of the workstation's project tree.
 config.watchFolders = [...config.watchFolders, path.resolve(__dirname, '../../src')];
