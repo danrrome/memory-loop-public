@@ -335,10 +335,10 @@ test("Personal image generation plans and reviews the scene before rendering, wi
     const body=JSON.parse(String(options?.body));assert.doesNotMatch(JSON.stringify(body),/sk-test-only/);
     if(String(url).endsWith("generations")){renders++;assert.equal(body.n,1);assert.match(body.prompt,/Naruto/);return Response.json({data:[{b64_json:imageFixture}]});}
     const value=body.text.format.name==='vocabulary_image_plan'
-      ? {exact_sense:'A fence of wooden stakes',reference_kind:'public_world',alternatives:['A close view of a timber palisade','Workers placing wooden stakes'],selection_reason:'Wooden stakes directly show the meaning.',scene:'A palisade with tall wooden stakes',setting:'Naruto village, a plausible fence',avoid:['Answer labels'],source_urls:['https://example.org/palisade']}
+      ? {exact_sense:'A fence of wooden stakes',reference_kind:'public_world',alternatives:['A close view of a timber palisade','Workers placing wooden stakes'],selection_reason:'Wooden stakes directly show the meaning.',scene:'A palisade of tall wooden stakes surrounding the village',setting:'Naruto village, a plausible fence',avoid:['Answer labels'],source_urls:['https://example.org/palisade']}
       : body.text.format.name==='vocabulary_image_plan_review'
-        ? {exact_meaning:true,best_fit:true,consistent_setting:true,supported_reference:true,issues:[]}
-        : {depicts_meaning:!rejectVision,follows_style:true,no_written_answer:true,matches_plan:true,consistent_setting:true};
+        ? {exact_meaning:true,best_fit:true,consistent_setting:true,supported_reference:true,matches_participants:true,matches_event:true,fits_roles:true,issues:[]}
+        : {depicts_meaning:true,follows_style:true,no_written_answer:true,matches_plan:true,matches_participants:true,matches_event:!rejectVision,fits_roles:true,consistent_setting:true};
     return Response.json({status:'completed',output:[{type:'web_search_call',action:{sources:[{url:'https://example.org/palisade'}]}},{type:'message',content:[{type:'output_text',text:JSON.stringify(value)}]}]});
   };
   const result=await generatePersonalIllustration(fields,"Naruto anime",{apiKey:"sk-test-only-not-a-real-credential",fetch:provider});assert.equal(calls,4);assert.equal(renders,1);assert.equal(result.bytes.length,68);
