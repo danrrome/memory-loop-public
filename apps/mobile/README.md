@@ -6,6 +6,10 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
+## Personal 0.6.10 · Updated illustration checks for the example sentence
+
+Memory Loop now checks who performs the action, what happens and which objects are involved. When a style refers to a fictional world, the planner looks for characters who hold the relevant roles and checks their relationships. If no established character fits, it can use an unnamed person in that role. Both the plan and the finished image must match the example. Existing cards keep their images until a replacement is saved.
+
 ## Meaning-first illustrations in Personal 0.6.9
 
 The shared planner compares scene choices, researches public references and independently reviews the selected subject, props and setting before rendering. A separate visual review checks the result against that plan. Source links are shown beside the preview. Additional requests use provider credit and time. A failed check keeps your previous image. Live generation through this version remains unverified.
