@@ -9,6 +9,8 @@ import { AppText } from "../../src/ui/AppText";
 import { Pressable, type TextInput } from "react-native";
 import { colors } from "../../src/ui/theme";
 import { CardContainer } from "../../src/cards/CardContainer";
+import { StudyImageCard } from "../../src/personal/ImageReplacementAction";
+import { isPersonal } from "../../src/personal/edition";
 import { useMessages } from "../../src/product/i18n";
 import { completionMessage, nextDueLabel } from "../../src/study/completion";
 import { TypingAnswer } from '../../src/study/TypingAnswer';
@@ -41,13 +43,15 @@ export default function Study() {
     }>
       {presentation && shown ? (
         <>
-          <CardContainer
-            key={owner + ":" + (card?.id || state.revealedAnswer?.card_id) + ":" + back}
-            side={presentation[back ? "back" : "front"]}
-            templateLabel={card?.template_key.replace("english_", "").replace("japanese_", "").toUpperCase()}
-            noteType={presentation.note_type}
-            fontSize={fontSize}
-          />
+          <StudyImageCard.Provider value={isPersonal && presentation.note_type === "english_context" ? presentation.card_id : null}>
+            <CardContainer
+              key={owner + ":" + presentation.card_id + ":" + back}
+              side={presentation[back ? "back" : "front"]}
+              templateLabel={card?.template_key.replace("english_", "").replace("japanese_", "").toUpperCase()}
+              noteType={presentation.note_type}
+              fontSize={fontSize}
+            />
+          </StudyImageCard.Provider>
           {state.status==='answered' ? null : card?.template_key==='english_typing' ? <TypingAnswer onFocusChange={setFocusedInput} key={owner+':'+card.id} answer={card.presentation.typing!.answer} disabled={auth.status!=='signed-in'} error={state.error} onReady={setTypingReady} onAnswer={async text=>{await controller?.gradeTyping(text,false)}}/> : null}
 
         </>
