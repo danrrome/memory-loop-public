@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
-import { Image, View, Pressable, Modal, useWindowDimensions } from "react-native";
+import { useContext, useEffect, useState } from "react";
+import { Image, View, Pressable, Modal } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { ImageReplacementAction, StudyImageCard } from "../personal/ImageReplacementAction";
 import type { AssetNode } from "./types";
 import { usePrivateAsset } from "./usePrivateAsset";
 import { AppButton } from "../ui/AppButton";
@@ -9,7 +11,7 @@ export function PrivateImage({ asset }: { asset: AssetNode }) {
   const media = usePrivateAsset(asset),
     [failed, setFailed] = useState(false),
     [enlarged,setEnlarged] = useState(false),
-    size = useWindowDimensions(),
+    cardId = useContext(StudyImageCard),
     t = useMessages();
   useEffect(()=>{setFailed(false);setEnlarged(false);},[asset.asset_id]);
   return (
@@ -29,10 +31,12 @@ export function PrivateImage({ asset }: { asset: AssetNode }) {
         /></Pressable>
       ) : null}
       <Modal visible={enlarged && !!media.uri} transparent onRequestClose={()=>setEnlarged(false)}>
-        <View style={{flex:1,backgroundColor:"#080712f5",justifyContent:"center",padding:20}}>
+        <SafeAreaView style={{flex:1,backgroundColor:"#080712f5",gap:12,padding:16}}>
           <AppButton label={t("close_image")} onPress={()=>setEnlarged(false)}/>
-          {media.uri ? <Image accessibilityLabel={t("card_illustration_dd360e")} source={{uri:media.uri}} resizeMode="contain" style={{width:"100%",height:Math.max(120,size.height-180)}}/> : null}
-        </View>
+          {media.uri ? <Image accessibilityLabel={t("card_illustration_dd360e")} source={{uri:media.uri}} resizeMode="contain" style={{width:"100%",flex:1}}/> : null}
+          {enlarged && cardId && media.uri ? <ImageReplacementAction key={cardId + ":" + asset.asset_id}
+            cardId={cardId} assetId={asset.asset_id} /> : null}
+        </SafeAreaView>
       </Modal>
       {media.error || failed ? (
         <AppButton
