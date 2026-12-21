@@ -13,6 +13,7 @@ import { Choices } from "../../src/ui/Choices";
 import { DeckPicker } from "../../src/notes/DeckPicker";
 import { useBrowser } from "../../src/notes/useBrowser";
 import { templateLabel } from "../../src/notes/types";
+import { isPersonal } from "../../src/personal/edition";
 export default function Library() {
   const t = useMessages(),
     router = useRouter(),
@@ -46,6 +47,8 @@ export default function Library() {
         contentContainerStyle={{ paddingBottom: 16 }}
         ListHeaderComponent={
           <View style={{ gap: 10, paddingBottom:12 }}>
+            {isPersonal ? <AppButton compact secondary label={t("image_replacements")}
+              onPress={() => router.push("/notes/replacements")} /> : null}
             <FormField
               label={t("search_cb19c5")}
               placeholder={t("word_meaning_or_usage_e87804")}

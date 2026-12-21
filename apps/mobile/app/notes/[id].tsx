@@ -1,4 +1,5 @@
 import { isPersonal } from "../../src/personal/edition";
+import { useState } from "react";
 import { PersonalImagePanel } from "../../src/personal/PersonalImagePanel";
 import {RepairScreenshot} from "../../src/notes/RepairScreenshot";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -13,14 +14,18 @@ import { AppButton } from "../../src/ui/AppButton";
 import { Panel } from "../../src/ui/Panel";
 import { fieldLabel } from "../../src/notes/fields";
 export default function NoteDetail() {
-  const { id } = useLocalSearchParams<{ id: string }>(),
+  const { id, from } = useLocalSearchParams<{ id: string; from?: string }>(),
     remote = useNote(id),
     t = useMessages(),
     router = useRouter(),
     decks = useDecks();
   const note = remote.note;
+  const fromList = isPersonal && from === "replacements";
+  const [savedId, setSavedId] = useState("");
+  const backToList = () => router.canGoBack() ? router.back() : router.replace("/notes/replacements");
   return (
     <Screen title={t("note_aa3c8a")} bottomInset>
+      {fromList ? <AppButton secondary compact label={t("image_list_return")} onPress={backToList} /> : null}
       {note ? (
         <>
           <AppText variant="heading">
@@ -28,7 +33,12 @@ export default function NoteDetail() {
           </AppText>
           {!isPersonal ? <RepairScreenshot note={note}/> : null}
           {!isPersonal && !note.inactive_reason ? <GenerateMedia note={note} /> : null}
-          {isPersonal ? <PersonalImagePanel note={note} onSaved={()=>void remote.refresh()}/> : null}
+          {fromList && note.display_fields?.sentence ? <AppText>{note.display_fields.sentence}</AppText> : null}
+          {fromList && savedId === note.id ? <AppText accessibilityLiveRegion="polite">{t("image_replacement_saved")}</AppText> : null}
+          {isPersonal ? <PersonalImagePanel note={note} onSaved={() => {
+            setSavedId(note.id);
+            void remote.refresh();
+          }}/> : null}
           <AppText muted>
             {decks.items.find((d) => d.id === note.deck_id)?.path}
           </AppText>
@@ -115,8 +125,8 @@ export default function NoteDetail() {
       />
       <AppButton
         secondary
-        label={t("back_to_cards_e1c6cc")}
-        onPress={() => router.replace("/(tabs)/library")}
+        label={t(fromList ? "image_list_return" : "back_to_cards_e1c6cc")}
+        onPress={fromList ? backToList : () => router.replace("/(tabs)/library")}
       />
     </Screen>
   );
