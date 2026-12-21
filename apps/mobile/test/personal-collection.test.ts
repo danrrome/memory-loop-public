@@ -327,6 +327,86 @@ test("Personal statistics uses the study timezone across midnight and DST, with 
 const imageFixture = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII=";
 const approvedImage = () => ({bytes:decodeIllustration(imageFixture),model:"gpt-image-1.5",style:"Naruto anime, warm colors",review:{depicts_meaning:true as const,follows_style:true as const,no_written_answer:true as const}});
 
+test("one offline mark follows all four cards without changing a pending grade, history or media", async () => {
+  const f = fixture(), api = f.open(), original = globalThis.fetch;
+  try {
+    const d = await deck(api), n = await note(api, d), asset = randomUUID();
+    const saved = await api.collection.attachIllustration(n.id, n.version, asset, approvedImage());
+    const q = await queue(api, d), action = body(q), sql = f.sql();
+    const snapshot = () => ["notes","cards","media","events","receipts"].map(table =>
+      sql.prepare(`SELECT * FROM ${table} ORDER BY 1`).all());
+    const before = snapshot();
+    globalThis.fetch = async () => { throw Error("Flags must stay offline"); };
+    // A double tap sets the requested value twice and cannot invert it.
+    await Promise.all([true, true].map(flag => api.collection.setImageMark(n.id, asset, flag)));
+    const cards = sql.prepare("SELECT id FROM cards WHERE note_id=?").all(n.id);
+    assert.equal(cards.length, 4);
+    for (const c of cards) assert.deepEqual(await api.collection.imageMark(String(c.id), asset),
+      {noteId: n.id, assetId: asset, marked: true});
+    assert.equal(await api.collection.imageMark(q.card!.id, randomUUID()), null);
+    assert.deepEqual(await api.collection.imageReplacements(), [
+      {noteId: n.id, assetId: asset, word: "glow", sentence: "The stars glow at night.", path: "English"}
+    ]);
+    assert.deepEqual(snapshot(), before);
+    const reopened = f.reopen();
+    assert.equal((await reopened.collection.imageReplacements()).length, 1);
+    assert.equal(action.expected_note_version, saved.version);
+    await write(reopened, "POST", "/reviews", isReceipt, action, action.review_id);
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n, 1);
+    await reopened.collection.setImageMark(n.id, asset, false);
+    assert.deepEqual(await reopened.collection.imageReplacements(), []);
+    assert.equal((await reopened.request(localOwner, "/notes/" + n.id, isNote)).fields.image, saved.fields.image);
+  } finally { globalThis.fetch = original; f.close(); }
+});
+
+test("only a committed replacement clears the flag and stale actions cannot edit the next one", async () => {
+  const f = fixture(), api = f.open();
+  try {
+    const n = await note(api, await deck(api)), asset = randomUUID(), next = randomUUID();
+    const saved = await api.collection.attachIllustration(n.id, n.version, asset, approvedImage());
+    await api.collection.setImageMark(n.id, asset, true);
+    await assert.rejects(api.collection.attachIllustration(n.id, n.version, next, approvedImage()));
+    // Fail after updating the image reference and deleting the flag. The
+    // transaction must restore both values together, including on reopen.
+    f.sql().exec("CREATE TRIGGER fail_save BEFORE INSERT ON metadata WHEN NEW.key='personal-image-style' BEGIN SELECT RAISE(ABORT,'simulated write error'); END;");
+    await assert.rejects(api.collection.attachIllustration(n.id, saved.version, next, approvedImage()));
+    assert.equal((await api.collection.imageReplacements())[0].assetId, asset);
+    assert.equal((await api.request(localOwner, "/notes/" + n.id, isNote)).fields.image, saved.fields.image);
+    f.sql().exec("DROP TRIGGER fail_save");
+    const updated = await api.collection.attachIllustration(n.id, saved.version, next, approvedImage());
+    assert.deepEqual(await api.collection.imageReplacements(), []);
+    assert.deepEqual(await api.collection.download(asset, "image/png"), approvedImage().bytes);
+    await assert.rejects(api.collection.setImageMark(n.id, asset, true));
+    await api.collection.setImageMark(n.id, next, true);
+    await api.collection.setImageMark(n.id, asset, false);
+    await api.collection.attachIllustration(n.id, saved.version, next, approvedImage());
+    assert.equal((await api.collection.imageReplacements())[0].assetId, next);
+    const path = "/notes/" + n.id + "?expected_version=" + updated.version;
+    await api.collection.request(path, { method: "DELETE", path, key: randomUUID() });
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM metadata WHERE key GLOB 'replace-image:*'").get()!.n, 0);
+  } finally { f.close(); }
+});
+
+test("legacy image paths work, unrelated files and Movies descendants are excluded", async () => {
+  const f = fixture(), api = f.open();
+  try {
+    const d = await deck(api), n = await note(api, d), other = await note(api,d,"shine");
+    const asset = randomUUID(), saved = await api.collection.attachIllustration(n.id, n.version, asset, approvedImage());
+    f.sql().prepare("UPDATE media SET source_path='legacy.jpg' WHERE id=?").run(asset);
+    f.sql().prepare("UPDATE notes SET fields=? WHERE id=?").run(
+      JSON.stringify({ ...saved.fields, image: '<img src="legacy.jpg">' }), n.id);
+    const card = String(f.sql().prepare("SELECT id FROM cards WHERE note_id=?").get(n.id)!.id);
+    assert.equal((await api.collection.imageMark(card,asset))?.marked, false);
+    await assert.rejects(api.collection.setImageMark(other.id, asset, true));
+    await api.collection.setImageMark(n.id, asset, true);
+    assert.equal((await api.collection.imageReplacements()).length, 1);
+    f.sql().prepare("UPDATE decks SET path='English::MoViEs::Drama' WHERE id=?").run(d.id);
+    assert.equal(await api.collection.imageMark(card,asset), null);
+    await assert.rejects(api.collection.setImageMark(n.id, asset, true));
+    assert.deepEqual(await api.collection.imageReplacements(), []);
+  } finally { f.close(); }
+});
+
 test("Personal image generation plans and reviews the scene before rendering, without retrying provider failures", async () => {
   const fields={word:"palisade",meaning_en:"A strong fence made from wooden stakes",sentence:"A palisade surrounds the village."};
   let calls=0, renders=0, rejectVision=false;

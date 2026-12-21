@@ -102,7 +102,7 @@ async function fixture() {
 }
 const createDeck = (api: PersonalClient, name: string, key = randomUUID()) => api.request(localOwner, "/decks", isDeck, { method: "POST", path: "/decks", key, body: { path: name, daily_new_limit: 20 } });
 
-test("selected-folder checkpoint and actual SQLite journal restore the latest grading and media after reinstall", async () => {
+test("selected-folder recovery preserves grading, media and image flags without duplicate files", async () => {
   const f = await fixture();
   try {
     let api = await f.open(); const deck = await createDeck(api, "English");
@@ -113,11 +113,24 @@ test("selected-folder checkpoint and actual SQLite journal restore the latest gr
       deck_id: deck.id, note_type: "english_context", fields: { word: "glow", sentence: "The stars glow at night.", meaning_ru: "светиться" }, media: [{ id: asset.id, kind: "image", field: "image" }],
     } });
     const q = await api.request(localOwner, "/study/next", isQueue), card = q.card!, key = randomUUID();
+    // A failed folder write must not leave a private-only flag. A lost
+    // confirmation is recovered by reading the journal before the next list.
+    f.failPublish(true);
+    await assert.rejects(api.collection.setImageMark(card.note_id, assetId, true));
+    f.failPublish(false);
+    assert.deepEqual(await api.collection.imageReplacements(), []);
+    f.loseConfirmation();
+    await assert.rejects(api.collection.setImageMark(card.note_id, assetId, true));
+    assert.equal((await api.collection.imageReplacements())[0].assetId, assetId);
     const action = { review_id: key, card_id: card.id, expected_version: card.version, expected_note_version: card.note_version, rating: 1,
       ...(card.template_key === "english_typing" ? { typing: { give_up: true, answer: "" } } : {}) };
     const receipt = await api.request(localOwner, "/reviews", isReceipt, { method: "POST", path: "/reviews", key, body: action });
     api = await f.reinstall();
     const restored = await api.request(localOwner, "/reviews/" + key, isReceipt);
+    assert.equal((await api.collection.imageMark(card.id, assetId))?.marked, true);
+    await api.collection.setImageMark(card.note_id, assetId, false);
+    api = await f.reinstall();
+    assert.deepEqual(await api.collection.imageReplacements(), []);
     assert.equal(restored.due, receipt.due); assert.equal(restored.card_version, receipt.card_version);
     assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n, 1);
     assert.deepEqual(await api.download(localOwner, { asset_id: asset.id, mime_type: asset.mime_type }), bytes);
