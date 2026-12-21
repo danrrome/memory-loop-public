@@ -15,6 +15,7 @@ import type { PersonalSuggestion } from "./ai-types";
 import { localStatistics } from "./statistics";
 import { messages } from "../locales/messages";
 import { assertIllustration, type PersonalIllustration } from "./image-generation";
+import { imageMarkForCard, listImageReplacements, replacementKey, writeImageMark } from "./image-replacements";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 
@@ -107,17 +108,31 @@ export class LocalCollection {
     await this.db.runAsync("INSERT OR REPLACE INTO metadata(key,value) VALUES('personal-image-styles',?)",JSON.stringify(styles));
     return styles;
   }
-  /** A normal durable metadata write, without provider calls or study changes. */
-  async saveIllustrationStyle(style: string) {
+  /** Use the same serialized queue as grading. Even a read first replays
+   * any folder change whose local commit was interrupted. Empty transactions
+   * do not write a journal file. */
+  private imageMetadata<T>(work: () => Promise<T>) {
     const operation = async () => {
-      if (typeof style!=="string" || !style.trim() || style.length>4000) fail();
       await this.initialize(); await this.db.execAsync("BEGIN IMMEDIATE");
       try {
-        const styles = await this.rememberIllustrationStyle(style);
-        await this.db.execAsync("COMMIT"); return styles;
+        const result = await work();
+        await this.db.execAsync("COMMIT"); return result;
       } catch (error) { await this.db.execAsync("ROLLBACK"); throw error; }
     };
     const next = this.tail.then(operation,operation); this.tail = next.catch(()=>{}); return next;
+  }
+  async saveIllustrationStyle(style: string) {
+    if (typeof style!=="string" || !style.trim() || style.length>4000) fail();
+    return this.imageMetadata(() => this.rememberIllustrationStyle(style));
+  }
+  imageMark(cardId: string, assetId: string) {
+    return this.imageMetadata(() => imageMarkForCard(this.db, id(cardId), assetId));
+  }
+  setImageMark(noteId: string, assetId: string, marked: boolean) {
+    return this.imageMetadata(() => writeImageMark(this.db, id(noteId), assetId, marked));
+  }
+  imageReplacements() {
+    return this.imageMetadata(() => listImageReplacements(this.db));
   }
   async illustrationPreferences(mediaId?: string) {
     await this.tail; await this.initialize();
@@ -150,6 +165,9 @@ export class LocalCollection {
         refs.push({id:assetId,kind:"image",field:"image"});
         await this.db.runAsync("UPDATE notes SET fields=?,media=?,version=version+1 WHERE id=?",
           JSON.stringify({...fields,image:tag}), JSON.stringify(refs), n.id);
+        // Only a confirmed attachment resolves a mark. A failed save rolls
+        // back both the image reference and the removal of the mark.
+        await this.db.runAsync("DELETE FROM metadata WHERE key=?", replacementKey(noteId));
         await this.rememberIllustrationStyle(image.style);
         const result = this.noteDto(await this.note(noteId));
         await this.db.execAsync("COMMIT"); return result;
@@ -409,7 +427,11 @@ export class LocalCollection {
       if (noteMatch[2]) return this.browser(new URL(`https://local.invalid/cards?note_id=${n.id}`));
       if (method === "GET") return this.noteDto(n);
       expected(n.version, method === "DELETE" ? Number(url.searchParams.get("expected_version")) : body.expected_version);
-      if (method === "DELETE") { await this.db.runAsync("DELETE FROM notes WHERE id=?", n.id); return undefined; }
+      if (method === "DELETE") {
+        await this.db.runAsync("DELETE FROM metadata WHERE key=?", replacementKey(String(n.id)));
+        await this.db.runAsync("DELETE FROM notes WHERE id=?", n.id);
+        return undefined;
+      }
       if (method !== "PATCH") fail();
       const fields = body.fields ? this.fields(body.fields, JSON.parse(n.fields)) : JSON.parse(n.fields);
       const deckId = body.deck_id === undefined ? String(n.deck_id) : id(body.deck_id);
