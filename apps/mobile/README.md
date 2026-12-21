@@ -6,6 +6,12 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
+## Personal 0.6.11 · Added a list of images to replace
+
+During study, tap an English illustration and choose **Flag unsuitable image**. Open **Cards → To replace** to see the word, its example and deck. The four cards for a word share one flag. You can remove it or open the word to generate and preview a replacement. The current picture stays until you choose **Save illustration to word**.
+
+Flags work offline, survive collection recovery and leave the review schedule unchanged. Generating a new image requires your OpenAI key and uses your balance. Movies keeps its original frames.
+
 ## Personal 0.6.10 · Updated illustration checks for the example sentence
 
 Memory Loop now checks who performs the action, what happens and which objects are involved. When a style refers to a fictional world, the planner looks for characters who hold the relevant roles and checks their relationships. If no established character fits, it can use an unnamed person in that role. Both the plan and the finished image must match the example. Existing cards keep their images until a replacement is saved.

@@ -4,7 +4,7 @@
 
 A vocabulary study app for keeping words in context. Build your collection, practise several kinds of recall and let the review schedule follow your answers.
 
-**Android Personal 0.6.10 · Under active development**
+**Android Personal 0.6.11 · Under active development**
 
 ## Screenshots
 
@@ -27,7 +27,7 @@ Unedited captures from Memory Loop Personal 0.6.2 in an Android emulator, using 
 
 ## Install Personal
 
-Download [Memory Loop Personal 0.6.10](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.10/MemoryLoop-0.6.10-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.10) and install it on Android 7 or later.
+Download [Memory Loop Personal 0.6.11](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.11/MemoryLoop-0.6.11-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.11) and install it on Android 7 or later.
 
 Choose a local collection folder when first opening the app. Create a deck, add a note and start studying. Personal does not require a REImproved server account. Keep an independent backup of the complete collection folder, including its media; deleting the folder deletes that collection.
 
@@ -43,6 +43,12 @@ The key is stored in the device's secure store, outside the collection, exports 
 
 Requests go directly to OpenAI, require internet access and are billed to your OpenAI account. The application supplies its model, instructions and independent quality review; you do not need to configure a server address or write prompts. No provider key is distributed with this repository. Manual entry and local study remain available without a key or internet connection.
 
+## Personal 0.6.11 · Added a list of images to replace
+
+During study, tap an English illustration and choose **Flag unsuitable image**. Open **Cards → To replace** to see the word, its example and deck. The four cards for a word share one flag. You can remove it or open the word to generate and preview a replacement. The current picture stays until you choose **Save illustration to word**.
+
+Flags work offline, survive collection recovery and leave the review schedule unchanged. Generating a new image requires your OpenAI key and uses your balance. Movies keeps its original frames.
+
 ## Create an illustration
 
 Memory Loop now checks who performs the action, what happens and which objects are involved. When a style refers to a fictional world, the planner looks for characters who hold the relevant roles and checks their relationships. If no established character fits, it can use an unnamed person in that role. Both the plan and the finished image must match the example. Existing cards keep their images until a replacement is saved.
@@ -57,7 +63,7 @@ Choose **Save style** to remember a description without generating an image. Tap
 
 The previous image stays attached until a replacement is saved. Confirmed images and their note links remain in your local collection folder. The last saved style is reused for the next word. Closing the screen before saving discards the pending preview. Movies decks keep their captured film frames.
 
-Type checks, automated illustration tests, the Android build and signature verification passed. The provider tests used simulated responses. Live generation through the app and installation of this version on a physical phone were not tested.
+Type checks, local collection tests, Android release checks and signature verification passed. Provider tests used simulated responses. Installation on a physical phone and live image generation were not tested.
 
 ## Study statistics
 
@@ -67,7 +73,7 @@ Older Personal collections did not retain note creation dates. Those notes remai
 
 ## Current scope
 
-Personal 0.6.10 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. New speech generation and extension capture import are not included in this version. The optional server WordNet database is not bundled with Personal.
+Personal 0.6.11 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. New speech generation and extension capture import are not included in this version. The optional server WordNet database is not bundled with Personal.
 
 This repository contains the installable Personal application and the shared modules it uses. No REImproved server, hosted account or server configuration is required. Features and compatibility continue to evolve during active development.
 
