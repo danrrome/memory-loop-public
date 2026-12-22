@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type PropsWithChildren, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, type PropsWithChildren, type ReactNode } from "react";
 import {
   Image,
   Keyboard,
@@ -24,6 +24,8 @@ export function Screen({
   footer,
   compact = false,
   actions,
+  belowHeader,
+  scrollResetKey,
   keyboardAware = false,
   keyboardTarget = null,
 }: PropsWithChildren<{
@@ -34,6 +36,8 @@ export function Screen({
   footer?: ReactNode;
   compact?: boolean;
   actions?: ReactNode;
+  belowHeader?: ReactNode;
+  scrollResetKey?: string;
   keyboardAware?: boolean;
   keyboardTarget?: TextInput | null;
 }>) {
@@ -42,6 +46,14 @@ export function Screen({
   targetRef.current = keyboardTarget;
   const frame = useRef<ReturnType<typeof requestAnimationFrame> | null>(null);
   const measurement = useRef(0);
+  // Keep preloaded children mounted when the question changes. A new
+  // scroll view would discard their verified images and audio resources.
+  useLayoutEffect(() => {
+    if (!scrollResetKey) return;
+    measurement.current++;
+    scrollY.current = 0;
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [scrollResetKey]);
   const revealInput = useCallback(() => {
     if (!keyboardAware || !scroll || Platform.OS === 'web') return;
     const revision = ++measurement.current;
@@ -102,6 +114,7 @@ export function Screen({
         behavior={Platform.OS === "ios" ? "padding" : keyboardAware ? "height" : undefined}
       >
         {compact ? brand : null}
+        {belowHeader}
         <Container
           {...(scroll
             ? {
