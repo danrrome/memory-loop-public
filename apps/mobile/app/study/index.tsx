@@ -6,7 +6,8 @@ import { GradeButtons } from "../../src/study/GradeButtons";
 import { Screen } from "../../src/ui/Screen";
 import { AppButton } from "../../src/ui/AppButton";
 import { AppText } from "../../src/ui/AppText";
-import { Pressable, type TextInput } from "react-native";
+import { Pressable, View, type TextInput } from "react-native";
+import { StudyCounters } from "../../src/product/StudyCounters";
 import { colors } from "../../src/ui/theme";
 import { CardContainer } from "../../src/cards/CardContainer";
 import { StudyImageCard } from "../../src/personal/ImageReplacementAction";
@@ -30,36 +31,58 @@ export default function Study() {
     [focusedInput,setFocusedInput] = useState<TextInput|null>(null);
   const queue = state.queue,
     card = queue?.card,
-    back = state.status === "back" || state.status === 'answered',
-    shown = state.status === "front" || back,
     presentation = state.revealedAnswer || card?.presentation,
-    fontSize = 18;
+    waiting = state.status === "loading" || state.status === "saving",
+    holding = isPersonal && waiting && !!presentation,
+    back = state.status === "back" || state.status === "answered" ||
+      (holding && (!!state.revealedAnswer || card?.template_key !== "english_typing")),
+    shown = state.status === "front" || back || holding,
+    locked = auth.status !== "signed-in" || !!state.pending || waiting,
+    prepared = state.prepared?.card?.presentation,
+    counts = state.status === "answered" && state.prepared ? state.prepared.counters : queue?.counters;
+  // An unusually long folder write should be visible. Normal transitions
+  // never flash a status label or replace the question with a loading page.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!isPersonal || (!state.pending && !holding)) return;
+    const timer = setTimeout(() => setSlow(true), 3000);
+    return () => clearTimeout(timer);
+  }, [state.pending, holding]);
   useEffect(()=>setTypingReady(false),[card?.id,state.status]);
   return (
-    <Screen keyboardAware keyboardTarget={focusedInput} compact title={t("study_103d67")} bottomInset actions={<Pressable accessibilityRole="button" disabled={state.status==='saving'} onPress={()=>router.replace({pathname:'/decks/[id]',params:{id:deck_id}})}><AppText style={{color:colors.accent,fontSize:14}}>← {t("decks_a7f1e0")}</AppText></Pressable>} footer={
-      state.status==='answered' ? <AppButton label={t('typing_continue')} onPress={()=>void controller?.load()}/> :
-      card && state.status==='front' ? card.template_key==='english_typing' ? <AppButton label={t('typing_unknown')} secondary disabled={auth.status!=='signed-in'||typingReady} onPress={()=>void controller?.gradeTyping('',true)}/> : <AppButton label={t("show_answer_94f8d5")} onPress={()=>controller?.reveal()}/> :
-      card && state.status==='back' ? <GradeButtons options={card.grade_options} disabled={auth.status!=='signed-in'} onGrade={rating=>void controller?.grade(rating)}/> : null
+    <Screen keyboardAware keyboardTarget={focusedInput} compact title={t("study_103d67")} bottomInset
+      scrollResetKey={isPersonal ? presentation?.card_id : undefined}
+      belowHeader={isPersonal && shown && counts ? <StudyCounters counters={counts} compact /> : null}
+      actions={<Pressable accessibilityRole="button" disabled={state.status==='saving'} onPress={()=>router.replace({pathname:'/decks/[id]',params:{id:deck_id}})}><AppText style={{color:colors.accent,fontSize:14}}>← {t("decks_a7f1e0")}</AppText></Pressable>} footer={
+      state.status==='answered' ? <AppButton label={t('typing_continue')} disabled={!!state.pending && !prepared} onPress={()=>void controller?.load()}/> :
+      card && state.status==='front' ? card.template_key==='english_typing' ? <AppButton label={t('typing_unknown')} secondary disabled={locked||typingReady} onPress={()=>void controller?.gradeTyping('',true)}/> : <AppButton label={t("show_answer_94f8d5")} onPress={()=>controller?.reveal()}/> :
+      card && (state.status==='back' || (holding && back && !state.revealedAnswer)) ? <GradeButtons options={card.grade_options} disabled={locked} onGrade={rating=>void controller?.grade(rating)}/> : null
     }>
       {presentation && shown ? (
         <>
-          <StudyImageCard.Provider value={isPersonal && presentation.note_type === "english_context" ? presentation.card_id : null}>
-            <CardContainer
-              key={owner + ":" + presentation.card_id + ":" + back}
-              side={presentation[back ? "back" : "front"]}
-              templateLabel={card?.template_key.replace("english_", "").replace("japanese_", "").toUpperCase()}
-              noteType={presentation.note_type}
-              fontSize={fontSize}
-            />
-          </StudyImageCard.Provider>
-          {state.status==='answered' ? null : card?.template_key==='english_typing' ? <TypingAnswer onFocusChange={setFocusedInput} key={owner+':'+card.id} answer={card.presentation.typing!.answer} disabled={auth.status!=='signed-in'} error={state.error} onReady={setTypingReady} onAnswer={async text=>{await controller?.gradeTyping(text,false)}}/> : null}
+          {/* A stable key promotes the prepared front without unmounting its
+              media hooks. The hidden view has no accessible or touch targets. */}
+          {[presentation, prepared].map((item, index) => {
+            if (!item) return null;
+            const hidden = index !== 0, side = !hidden && back ? "back" : "front";
+            return <View key={owner + ":" + item.card_id + ":" + side}
+              style={hidden ? { display: "none" } : undefined} pointerEvents={hidden ? "none" : "auto"}
+              accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? "no-hide-descendants" : "auto"}>
+              <StudyImageCard.Provider value={isPersonal && item.note_type === "english_context" ? item.card_id : null}>
+                <CardContainer side={item[side]} noteType={item.note_type} fontSize={18}
+                  templateLabel={item.template_key.replace("english_", "").replace("japanese_", "").toUpperCase()} />
+              </StudyImageCard.Provider>
+            </View>;
+          })}
+          {!back && card?.template_key==='english_typing' ? <TypingAnswer onFocusChange={setFocusedInput} key={owner+':'+card.id} answer={card.presentation.typing!.answer} disabled={locked} error={state.error} onReady={setTypingReady} onAnswer={async text=>{await controller?.gradeTyping(text,false)}}/> : null}
 
         </>
       ) : null}
       {state.status==='answered' && !presentation ? <AppText>{t('typing_unavailable')}</AppText> : null}
-      {state.status === "loading" || state.status === "saving" ? (
+      {(waiting && !holding) || (slow && shown && (!!state.pending || holding)) ? (
         <AppText muted>
-          {state.status === "saving"
+          {state.pending
             ? t("saving_answer_57c316")
             : t("loading_question_43e7b2")}
         </AppText>
