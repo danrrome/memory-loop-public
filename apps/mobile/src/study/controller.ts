@@ -6,6 +6,7 @@ import {
   isQueue,
   studyPath,
   type StudyQueue,
+  type StudyCard,
   type StudyScope,
   type Grade,
 } from "./types";
@@ -34,10 +35,16 @@ export type StudyStatus =
 export type StudyState = {
   status: StudyStatus;
   queue: StudyQueue | null;
+  // At most one extra front is mounted. It is never a submitted answer.
+  prepared?: StudyQueue | null;
   pending: PendingReview | null;
   error: string | null;
   answered: number;
   revealedAnswer: CardPresentation | null;
+};
+type StudyClient = AuthenticatedClient & {
+  prepareNext?(owner: string, scope: StudyScope, current: StudyCard): Promise<StudyQueue | null>;
+  isCurrentStudyDay?(queue: StudyQueue): boolean;
 };
 export class StudyController {
   private state: StudyState = {
@@ -52,11 +59,13 @@ export class StudyController {
   private revision = 0;
   private active = false;
   private sending = false;
+  // The old question stays available until its immutable receipt is verified.
+  private origin: StudyQueue | null = null;
   private seen = new Set<string>();
   constructor(
     private owner: string,
     private scope: StudyScope,
-    private api: AuthenticatedClient,
+    private api: StudyClient,
     private store: PendingStore,
     private newId: () => string,
   ) {}
@@ -94,12 +103,45 @@ export class StudyController {
   stop() {
     this.active = false;
     this.revision++;
+    this.publish({ prepared: null });
+  }
+  private prepare(queue: StudyQueue) {
+    if (!this.active || !queue.card || !this.api.prepareNext) return;
+    const revision = this.revision;
+    void this.api.prepareNext(this.owner, this.scope, queue.card).then(next => {
+      if (!this.active || revision !== this.revision || queue !== this.state.queue ||
+          !next?.card || !isQueue(next) || next.card.note_id === queue.card?.note_id ||
+          next.study_date !== queue.study_date || next.study_time_zone !== queue.study_time_zone) return;
+      // If the learner was faster than preparation, switch as soon as the
+      // question is ready, even while the preceding write is still running.
+      if (this.state.status === "saving" && this.origin === queue && !this.state.pending?.body.typing?.give_up) {
+        if (this.api.isCurrentStudyDay?.(next)) this.show(next);
+      } else if (["front", "back", "answered"].includes(this.state.status)) {
+        this.publish({ prepared: next });
+      }
+    }).catch(() => { /* The ordinary queue read after saving remains available. */ });
+  }
+  private ready() {
+    const next = this.state.prepared;
+    return next?.card && this.api.isCurrentStudyDay?.(next) ? next : null;
+  }
+  private show(queue: StudyQueue) {
+    this.publish({ status: queue.card ? "front" : "complete", queue, prepared: null, revealedAnswer: null, error: null });
+    if (!this.state.pending) this.prepare(queue);
   }
   async load() {
+    // "I don't know" deliberately keeps the full typing solution until
+    // Continue. It may already have a prepared question behind it.
+    if (this.state.status === "answered") {
+      const next = this.ready();
+      if (next) { this.show(next); return; }
+    }
     if (this.state.pending || this.sending) return;
     const started = performance.now();
     const revision = ++this.revision;
-    this.publish({ status: "loading", queue: null, error: null, revealedAnswer:null });
+    const keep = this.api.prepareNext && ["saving","answered"].includes(this.state.status);
+    this.publish({ status: "loading", queue: keep ? this.state.queue : null, prepared: null, error: null,
+      revealedAnswer: keep ? this.state.revealedAnswer : null });
     try {
       const q = await this.api.request(
         this.owner,
@@ -108,12 +150,13 @@ export class StudyController {
       );
       if (this.active && revision === this.revision) {
         recordPersonalTiming("study_next", performance.now() - started);
-        this.publish({ status: q.card ? "front" : "complete", queue: q });
+        this.show(q);
       }
     } catch (e) {
       if (this.active && revision === this.revision)
         this.publish({
           status: "error",
+          queue: null, revealedAnswer: null,
           error: e instanceof ProductApiFailure ? e.code : "SERVER",
         });
     }
@@ -148,7 +191,18 @@ export class StudyController {
       this.newId,
       typing,
     );
-    this.publish({ status: "saving", pending, error: null });
+    // Publish the prepared front in the tap handler itself. The pending
+    // action still refers to the old card. A second grade cannot overwrite
+    // the owner's one recovery slot, but revealing the next answer is safe.
+    if (this.api.prepareNext) this.origin = this.state.queue;
+    const next = this.ready();
+    if (this.origin && typing?.give_up) {
+      this.publish({ status: "answered", pending, revealedAnswer: this.origin.card!.presentation, error: null });
+    } else if (next) {
+      this.publish({ status: "front", pending, queue: next, prepared: null, error: null });
+    } else {
+      this.publish({ status: "saving", pending, error: null });
+    }
     await this.send(true);
   }
   private async accept(receipt: ReviewReceipt, pending: PendingReview, saveStarted?: number) {
@@ -160,6 +214,16 @@ export class StudyController {
     }
     await this.store.clear(this.owner, pending.body.review_id);
     if (saveStarted !== undefined) recordPersonalTiming("study_save", performance.now() - saveStarted);
+    const advanced = this.origin && this.state.queue && this.origin !== this.state.queue;
+    this.origin = null;
+    this.sending = false;
+    if (advanced && this.active && this.state.queue && this.api.isCurrentStudyDay?.(this.state.queue)) {
+      // Keep the next card exactly as the learner left it, even if they
+      // have already revealed its back. Do not re-randomise the question.
+      this.publish({ pending: null });
+      this.prepare(this.state.queue);
+      return;
+    }
     if (pending.body.typing?.give_up) {
       let answer = this.state.queue?.card?.id === receipt.card_id ? this.state.queue.card.presentation : null;
       if (!answer) {
@@ -173,7 +237,7 @@ export class StudyController {
       this.publish({ pending: null, queue: receipt.next, status: receipt.next.card ? "front" : "complete", revealedAnswer: null, error: null });
       return;
     }
-    this.publish({ pending: null, queue: null });
+    this.publish({ pending: null, queue: this.api.prepareNext ? this.state.queue : null });
     if (this.active) await this.load();
   }
   private async fail(error: unknown) {
@@ -217,10 +281,10 @@ export class StudyController {
     if (!pending || this.sending) return;
     this.sending = true;
     const saveStarted = performance.now();
-    this.publish({ status: "saving", error: null });
+    if (!firstAttempt) this.publish({ status: "saving", error: null, prepared: null });
     try {
       await this.store.write(pending);
-      const path = this.state.queue?.review_continuation && !pending.body.typing?.give_up
+      const path = (this.origin ?? this.state.queue)?.review_continuation && !pending.body.typing?.give_up
         ? "/reviews?next=true&deck_id=" + pending.scope.deck_id + "&include_children=" + pending.scope.include_children
         : "/reviews";
       const r = await this.api.request(this.owner, path, isReceipt, {
@@ -229,11 +293,17 @@ export class StudyController {
         body: pending.body,
         key: pending.body.review_id,
       });
-      this.sending = false;
       await this.accept(r, pending, saveStarted);
       if (this.active && ["front", "complete", "answered"].includes(this.state.status))
         recordPersonalTiming("study_total", performance.now() - saveStarted);
     } catch (e) {
+      if (this.origin) {
+        // No speculative question can be graded after a failed save.
+        // Restore the exact old card before handling retry or conflict.
+        this.revision++;
+        this.publish({ queue: this.origin, status: "saving", prepared: null, revealedAnswer: null });
+        this.origin = null;
+      }
       if (
         firstAttempt &&
         e instanceof ProductApiFailure &&
@@ -243,6 +313,7 @@ export class StudyController {
         await this.store.clear(this.owner, pending.body.review_id);
         this.publish({ pending: null, status: pending.body.typing ? "front" : "back", error: "OFFLINE" });
       } else await this.fail(e);
+      if (!this.state.pending && this.state.queue) this.prepare(this.state.queue);
     } finally {
       this.sending = false;
     }
@@ -251,7 +322,7 @@ export class StudyController {
     const pending = this.state.pending;
     if (!pending || this.sending) return;
     this.sending = true;
-    this.publish({ status: "saving", queue: null, error: null });
+    this.publish({ status: "saving", queue: null, prepared: null, error: null });
     try {
       const receipt = await this.api.request(
         this.owner,
