@@ -7,6 +7,8 @@ import { mkdirSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { LocalCollection, localOwner } from "../src/personal/collection";
 import { PersonalClient } from "../src/personal/client";
+import { StudyController } from "../src/study/controller";
+import { memoryPendingStore } from "../src/study/review-action";
 import { isDeck, type Deck } from "../src/product/decks";
 import { isNote, isCardPage, type Note } from "../src/notes/types";
 import { isQueue, type StudyQueue } from "../src/study/types";
@@ -169,6 +171,204 @@ test("grading atomically preserves history and receipts across restart; retries 
     const stale = { ...action, review_id: randomUUID() };
     await assert.rejects(write(api, "POST", "/reviews", isReceipt, stale, stale.review_id), /STALE_VERSION/);
   } finally { f.close(); }
+});
+
+// A real local queue with only one eligible template per word makes both
+// typing and ordinary transitions deterministic, despite random new cards.
+async function studyPair(api: PersonalClient, sql: DatabaseSync, firstOrd = 0) {
+  const d = await deck(api);
+  const first = await note(api,d), second = await note(api,d,"shine");
+  sql.prepare("UPDATE cards SET due='2027-01-01T00:00:00.000Z' WHERE ord<>?").run(firstOrd);
+  const firstCard = String(sql.prepare("SELECT id FROM cards WHERE note_id=? AND ord=?").get(first.id,firstOrd)!.id);
+  sql.prepare("UPDATE cards SET state=2 WHERE id=?").run(firstCard);
+  const store = memoryPendingStore(), scope = { deck_id: d.id, include_children: true };
+  const controller = new StudyController(localOwner, scope, api, store, randomUUID);
+  return { controller, store, scope, firstCard, second };
+}
+
+// Keep the review request blocked until assertions prove that the next
+// question is visible. A timing threshold alone would be flaky on slow CI.
+function pauseReview(api: PersonalClient) {
+  let resume!: () => void, ready!: () => void;
+  const blocked = new Promise<void>(resolve => { resume = resolve; });
+  const started = new Promise<void>(resolve => { ready = resolve; });
+  const original = api.collection.request.bind(api.collection);
+  api.collection.request = async (path, intent, upload) => {
+    if (intent && path.startsWith("/reviews")) { ready(); await blocked; }
+    return original(path, intent, upload);
+  };
+  return { resume, started };
+}
+
+test("Personal advances before the review write and keeps a revealed next card on confirmation", async () => {
+  const f=fixture(), api=f.open();
+  try {
+    const {controller:c, store, firstCard, second} = await studyPair(api,f.sql());
+    const hold = pauseReview(api);
+    await c.start();
+    await api.collection.open(); // Drain the earlier queued preparation.
+    assert.equal(c.snapshot().queue?.card?.id,firstCard);
+    assert.equal(c.snapshot().prepared?.card?.note_id,second.id);
+    const seen: string[] = [];
+    c.reveal();
+    const unsubscribe = c.subscribe(s => seen.push(s.status));
+    const saved = c.grade(3);
+    assert.equal(c.snapshot().queue?.card?.note_id,second.id);
+    assert.equal(c.snapshot().status,"front");
+    assert.deepEqual(c.snapshot().queue?.counters,{ new:1, learn:0, due:0 });
+    await hold.started;
+    const pending = await store.read(localOwner);
+    assert.equal(pending?.body.card_id, firstCard);
+    assert.equal(c.snapshot().answered,0);
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,0);
+    c.reveal(); await c.grade(4);
+    assert.equal((await store.read(localOwner))?.body.review_id,pending?.body.review_id);
+    hold.resume(); await saved;
+    assert.equal(c.snapshot().status,"back");
+    assert.equal(c.snapshot().answered,1);
+    assert.equal(c.snapshot().pending,null);
+    assert.equal(await store.read(localOwner),null);
+    assert.ok(!seen.includes("loading") && !seen.includes("saving"));
+    unsubscribe();
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,1);
+    await c.grade(4);
+    assert.equal(c.snapshot().status,"complete");
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,2);
+    c.stop();
+  } finally { f.close(); }
+});
+
+test("Personal typing advances on success and preserves the solution until Continue on give-up", async () => {
+  for (const giveUp of [false,true]) {
+    const f=fixture(), api=f.open();
+    try {
+      const {controller:c, firstCard, second} = await studyPair(api,f.sql(),3);
+      const hold = pauseReview(api);
+      await c.start(); await api.collection.open();
+      const answer = c.snapshot().queue!.card!.presentation.typing!.answer;
+      const saved = c.gradeTyping(giveUp ? "" : answer,giveUp);
+      if (giveUp) {
+        assert.equal(c.snapshot().status,"answered");
+        assert.equal(c.snapshot().revealedAnswer?.card_id,firstCard);
+        await c.load();
+      }
+      assert.equal(c.snapshot().queue?.card?.note_id,second.id);
+      assert.equal(c.snapshot().status,"front");
+      await hold.started; hold.resume(); await saved;
+      assert.equal(c.snapshot().queue?.card?.note_id,second.id);
+      assert.equal(c.snapshot().status,"front");
+      assert.equal(c.snapshot().answered,1);
+      c.stop(); await api.collection.open();
+    } finally { f.close(); }
+  }
+});
+
+test("preparation respects siblings, per-deck limits and scope without recording an answer", async () => {
+  const f=fixture(), api=f.open();
+  try {
+    const parent=await deck(api), a=await deck(api,"English::A",1), b=await deck(api,"English::B",2);
+    await note(api,a); await note(api,a,"shine"); const outside=await note(api,b,"spark");
+    const q=await queue(api,a), card=q.card!;
+    const scope={deck_id:parent.id,include_children:true};
+    assert.equal(await api.prepareNext(localOwner,{...scope,deck_id:a.id},card),null);
+    assert.equal(await api.prepareNext(localOwner,{...scope,include_children:false},card),null);
+    const next=await api.prepareNext(localOwner,scope,card);
+    assert.equal(next?.card?.note_id,outside.id);
+    assert.equal(next?.counters.new,2);
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,0);
+    const action=body(q);
+    await write(api,"POST","/reviews",isReceipt,action,action.review_id);
+    assert.deepEqual(next?.counters,(await queue(api,parent)).counters);
+    assert.equal(await api.prepareNext(localOwner,scope,card),null);
+  } finally { f.close(); }
+});
+
+test("a failed background write restores the original pending action and a retry grades it once", async () => {
+  const f=fixture(), api=f.open();
+  try {
+    const {controller:c,store,firstCard,second}=await studyPair(api,f.sql());
+    await c.start(); await api.collection.open();
+    f.sql().exec("CREATE TRIGGER block_event BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'write error'); END;");
+    c.reveal(); const task=c.grade(4);
+    assert.equal(c.snapshot().queue?.card?.note_id,second.id);
+    await task;
+    assert.equal(c.snapshot().status,"uncertain");
+    assert.equal(c.snapshot().queue?.card?.id,firstCard);
+    const id=(await store.read(localOwner))!.body.review_id;
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,0);
+    f.sql().exec("DROP TRIGGER block_event");
+    await c.send();
+    assert.equal(c.snapshot().queue?.card?.note_id,second.id);
+    assert.equal(f.sql().prepare("SELECT id FROM events").get()!.id,id);
+    assert.equal(c.snapshot().answered,1);
+    c.stop(); await api.collection.open();
+  } finally { f.close(); }
+});
+
+test("a stale preview is discarded at midnight and preparation errors never cancel a grade", async () => {
+  for(const midnight of [true,false]){
+    const f=fixture(),api=f.open();
+    try {
+      const {controller:c}=await studyPair(api,f.sql());
+      if(!midnight)api.prepareNext=async()=>{throw Error("preview unavailable");};
+      await c.start();await api.collection.open();
+      if(midnight){assert.ok(c.snapshot().prepared);f.setNow("2026-11-28T00:00:01Z");}
+      else assert.equal(c.snapshot().prepared,null);
+      c.reveal();const save=c.grade(3);
+      assert.equal(c.snapshot().status,"saving");
+      await save;
+      assert.equal(c.snapshot().answered,1);
+      assert.equal(c.snapshot().queue?.study_date,midnight?"2026-11-28":"2026-11-27");
+      c.stop();await api.collection.open();
+    } finally {f.close();}
+  }
+});
+
+test("an answer prepared late can appear during saving, and a lost confirmation recovers once", async () => {
+  const f=fixture(),api=f.open();
+  try {
+    const {controller:c,store,scope,firstCard,second}=await studyPair(api,f.sql());
+    const prepare=api.prepareNext.bind(api);
+    let unblock!:()=>void;
+    const delay=new Promise<void>(resolve=>{unblock=resolve;});
+    api.prepareNext=async(...args)=>{const next=await prepare(...args);await delay;return next;};
+    const hold=pauseReview(api);
+    const clear=store.clear;
+    store.clear=async()=>{throw Error("confirmation interrupted");};
+    await c.start();c.reveal();
+    const save=c.grade(3);
+    await hold.started;
+    assert.equal(c.snapshot().queue?.card?.id,firstCard);
+    unblock();await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(c.snapshot().queue?.card?.note_id,second.id);
+    hold.resume();await save;
+    assert.equal(c.snapshot().status,"uncertain");
+    assert.equal(c.snapshot().queue?.card?.id,firstCard);
+    c.stop();
+    store.clear=clear;
+    const restart=new StudyController(localOwner,scope,api,store,randomUUID);
+    await restart.start();
+    assert.equal(restart.snapshot().queue?.card?.note_id,second.id);
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,1);
+    assert.equal(await store.read(localOwner),null);
+    restart.stop();await api.collection.open();
+  }finally{f.close();}
+});
+
+test("a prepared question never replaces the conflict screen after a stale note edit", async () => {
+  const f=fixture(),api=f.open();
+  try{
+    const {controller:c,firstCard}=await studyPair(api,f.sql());
+    await c.start();await api.collection.open();
+    f.sql().prepare("UPDATE notes SET version=version+1 WHERE id=(SELECT note_id FROM cards WHERE id=?)").run(firstCard);
+    c.reveal();await c.grade(4);
+    assert.equal(c.snapshot().status,"conflict");
+    assert.equal(c.snapshot().queue,null);
+    assert.equal(c.snapshot().prepared,null);
+    assert.equal(c.snapshot().pending,null);
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,0);
+    c.stop();
+  }finally{f.close();}
 });
 
 test("per-deck new-card quotas, siblings and parent paths respect the local study day", async () => {
