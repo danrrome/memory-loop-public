@@ -48,7 +48,11 @@ export function PrivateImage({ asset }: { asset: AssetNode }) {
           }}
         />
       ) : null}
-      {media.loading ? (
+      {/* A Personal study card already reserves its illustration area. A
+          short document read must not flash text or shift the content. */}
+      {media.loading && cardId ? (
+        <View style={{ width: "100%", aspectRatio: 1.5, maxHeight: 320 }} />
+      ) : media.loading ? (
         <AppText muted>{t("loading_image_a3a592")}</AppText>
       ) : null}
     </View>

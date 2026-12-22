@@ -4,6 +4,7 @@ import { AppText } from '../ui/AppText';
 import { AppButton } from '../ui/AppButton';
 import { useMessages } from '../product/i18n';
 import { colors } from '../ui/theme';
+import { isPersonal } from '../personal/edition';
 
 export const normalizeTyping = (value:string) => value.normalize('NFC').toLocaleLowerCase('en-US').replace(/[^\p{L}\p{N}]/gu,'');
 export function TypingAnswer({answer,disabled,error,onAnswer,onReady,onFocusChange}:{answer:string;disabled:boolean;error:string|null;onAnswer:(text:string)=>Promise<void>;onReady:(ready:boolean)=>void;onFocusChange?:(input:TextInput|null)=>void}) {
@@ -20,7 +21,10 @@ export function TypingAnswer({answer,disabled,error,onAnswer,onReady,onFocusChan
     setValue(text);setFeedback('editing');onReady(false);
     if (normalizeTyping(text) === expected) {
       setFeedback('correct');setBusy(true);onReady(true);
-      timer.current=setTimeout(()=>{timer.current=null;void onAnswer(text).finally(()=>setBusy(false))},450);
+      // Personal can show the prepared card straight away. Keep the existing
+      // feedback interval for Service, which waits for server validation.
+      if (isPersonal) void onAnswer(text).finally(()=>setBusy(false));
+      else timer.current=setTimeout(()=>{timer.current=null;void onAnswer(text).finally(()=>setBusy(false))},450);
     } else if (Array.from(normalizeTyping(text)).length >= Array.from(expected).length) setFeedback('wrong');
   }
   let position=0;
