@@ -1,6 +1,7 @@
 import { AuthenticatedClient, ProductApiFailure, type MutationIntent } from "../api/authenticated-client";
 import { LocalCollection, localOwner } from "./collection";
 import { recordPersonalTiming } from "./timings";
+import type { StudyCard, StudyQueue, StudyScope } from "../study/types";
 
 // Reuse the existing typed screens and study controller. All public operations
 // below terminate in SQLite; the defensive fetcher also rejects any accidental
@@ -10,6 +11,13 @@ export class PersonalClient extends AuthenticatedClient {
     super("", null!, async () => { throw new ProductApiFailure("FORBIDDEN"); });
   }
   override canWrite(owner?: string) { return owner === undefined || owner === localOwner; }
+  // Only Personal owns the complete scheduler and can prepare another
+  // question before it receives the grade. Service keeps its server flow.
+  async prepareNext(owner: string, scope: StudyScope, current: StudyCard) {
+    if (owner !== localOwner) throw new ProductApiFailure("FORBIDDEN");
+    return this.collection.prepareNext(scope, current);
+  }
+  isCurrentStudyDay(queue: StudyQueue) { return this.collection.isCurrentStudyDay(queue); }
   override async request<T>(owner: string, path: string, validate: (value: unknown) => value is T, intent?: MutationIntent, options: Parameters<AuthenticatedClient["request"]>[4] = {}): Promise<T> {
     if (owner !== localOwner) throw new ProductApiFailure("FORBIDDEN");
     if (options?.signal?.aborted) throw new ProductApiFailure("CANCELLED");

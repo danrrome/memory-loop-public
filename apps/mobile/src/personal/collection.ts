@@ -3,7 +3,7 @@ import { ProductApiFailure, type MutationIntent } from "../api/authenticated-cli
 import type { ProductProfile } from "../auth/session-api";
 import type { Note, CardSummary } from "../notes/types";
 import type { Deck, Counters } from "../product/decks";
-import type { StudyQueue, StudyCard } from "../study/types";
+import { studyPath, type StudyQueue, type StudyCard, type StudyScope } from "../study/types";
 import type { ReviewBody, ReviewReceipt } from "../study/review-action";
 import type { PortablePresentationAsset } from "../../../../src/product/presentation-core.mjs";
 import { dateKey, freshMemory, nextDay, ratings, schedule, type Memory } from "./scheduler";
@@ -111,7 +111,7 @@ export class LocalCollection {
   /** Use the same serialized queue as grading. Even a read first replays
    * any folder change whose local commit was interrupted. Empty transactions
    * do not write a journal file. */
-  private imageMetadata<T>(work: () => Promise<T>) {
+  private transaction<T>(work: () => Promise<T>) {
     const operation = async () => {
       await this.initialize(); await this.db.execAsync("BEGIN IMMEDIATE");
       try {
@@ -123,16 +123,16 @@ export class LocalCollection {
   }
   async saveIllustrationStyle(style: string) {
     if (typeof style!=="string" || !style.trim() || style.length>4000) fail();
-    return this.imageMetadata(() => this.rememberIllustrationStyle(style));
+    return this.transaction(() => this.rememberIllustrationStyle(style));
   }
   imageMark(cardId: string, assetId: string) {
-    return this.imageMetadata(() => imageMarkForCard(this.db, id(cardId), assetId));
+    return this.transaction(() => imageMarkForCard(this.db, id(cardId), assetId));
   }
   setImageMark(noteId: string, assetId: string, marked: boolean) {
-    return this.imageMetadata(() => writeImageMark(this.db, id(noteId), assetId, marked));
+    return this.transaction(() => writeImageMark(this.db, id(noteId), assetId, marked));
   }
   imageReplacements() {
-    return this.imageMetadata(() => listImageReplacements(this.db));
+    return this.transaction(() => listImageReplacements(this.db));
   }
   async illustrationPreferences(mediaId?: string) {
     await this.tail; await this.initialize();
@@ -274,7 +274,12 @@ export class LocalCollection {
       AND NOT EXISTS(SELECT 1 FROM events e WHERE e.note_id=c.note_id AND e.card_id<>c.id AND e.day=?)
       ORDER BY CASE WHEN c.state IN(1,3) THEN 0 WHEN c.state=2 THEN 1 ELSE 2 END,CASE WHEN c.state=0 THEN random() END,c.due,c.id`, ...filter.values, future ? 1 : 0, at.toISOString(), ...specific.values, day, day);
   }
-  private async counts(rows: AvailableCard[], p: ProductProfile, at: Date): Promise<Counters> {
+  private async newSlots(deckId: number, p: ProductProfile, at: Date) {
+    const deck = await this.deck(String(deckId));
+    const used = await this.db.getFirstAsync<{ n: number }>("SELECT count(DISTINCT e.card_id) n FROM events e JOIN notes en ON en.id=e.note_id WHERE en.deck_id=? AND e.day=? AND e.state_before=0", deckId, dateKey(at, p.study_time_zone));
+    return Math.max(0, deck.daily_new_limit - used!.n);
+  }
+  private async counts(rows: AvailableCard[], p: ProductProfile, at: Date, reserved?: { deckId: number; slots: number }): Promise<Counters> {
     const counters: Counters = { new: 0, learn: 0, due: 0 }, perDeck = new Map<number, number>();
     for (const c of rows) {
       if (c.state === 0) perDeck.set(c.deck_id, (perDeck.get(c.deck_id) || 0) + 1);
@@ -282,9 +287,8 @@ export class LocalCollection {
       else counters.learn++;
     }
     for (const [deckId, n] of perDeck) {
-      const d = await this.deck(String(deckId));
-      const used = await this.db.getFirstAsync<{ n: number }>("SELECT count(DISTINCT e.card_id) n FROM events e JOIN notes en ON en.id=e.note_id WHERE en.deck_id=? AND e.day=? AND e.state_before=0", deckId, dateKey(at, p.study_time_zone));
-      counters.new += Math.min(n, Math.max(0, d.daily_new_limit - used!.n));
+      const slots = reserved?.deckId === deckId ? reserved.slots : await this.newSlots(deckId, p, at);
+      counters.new += Math.min(n, slots);
     }
     return counters;
   }
@@ -292,21 +296,45 @@ export class LocalCollection {
     const p = await this.profile(), url = new URL(`https://local.invalid/study/next?deck_id=${row.id}&include_children=${children}`);
     return { ...row, id: String(row.id), counters: await this.counts(await this.available(url, at, p), p, at) };
   }
+  /** Every grade moves the current card into the future and buries its
+   * siblings. Only a new card consumes a slot in its own deck. Project
+   * those facts without writing a grade or guessing the next review date. */
+  prepareNext(scope: StudyScope, current: StudyCard) {
+    return this.transaction(async () => {
+      const at = this.clock(), p = await this.profile();
+      const url = new URL(studyPath(scope), "https://local.invalid");
+      const rows = await this.available(url, at, p);
+      const active = rows.find(row => String(row.id) === current.id);
+      if (!active || active.version !== current.version || String(active.note_id) !== current.note_id) return null;
+      const reserved = active.state === 0 ? {
+        deckId: active.deck_id, slots: Math.max(0, await this.newSlots(active.deck_id, p, at) - 1),
+      } : undefined;
+      const remaining = rows.filter(row => row.note_id !== active.note_id &&
+        !(row.state === 0 && reserved?.deckId === row.deck_id && !reserved.slots));
+      // The final due date depends on the actual grade. Only a committed
+      // review can tell us that study is complete or when to come back.
+      if (!remaining.length) return null;
+      return this.question(remaining, p, at, reserved);
+    });
+  }
+  isCurrentStudyDay(queue: StudyQueue) {
+    return queue.study_date === dateKey(this.clock(), queue.study_time_zone);
+  }
+  private async question(rows: AvailableCard[], p: ProductProfile, at: Date, reserved?: { deckId: number; slots: number }): Promise<StudyQueue> {
+    const c = await this.card(String(rows[0].id)), presentation = await this.presentation(c);
+    const card: StudyCard = { id: String(c.id), version: c.version, note_id: String(c.note_id), note_version: presentation.note_version, state: states[c.state], template_key: presentation.template_key, presentation, grade_options: ratings(JSON.parse(c.memory), at, p) };
+    return { review_continuation: true, card, server_time: at.toISOString(), study_date: dateKey(at, p.study_time_zone), study_time_zone: p.study_time_zone, counters: await this.counts(rows, p, at, reserved), empty_reason: null, next_due_at: null };
+  }
   private async queue(url: URL, at: Date): Promise<StudyQueue> {
     const p = await this.profile(), rows = await this.available(url, at, p);
-    let card: StudyCard | null = null, reason: StudyQueue["empty_reason"] = null, nextDue: string | null = null;
-    if (rows.length) {
-      const c = await this.card(String(rows[0].id)), presentation = await this.presentation(c);
-      card = { id: String(c.id), version: c.version, note_id: String(c.note_id), note_version: presentation.note_version, state: states[c.state], template_key: presentation.template_key, presentation, grade_options: ratings(JSON.parse(c.memory), at, p) };
-    } else {
-      const future = await this.available(url, at, p, true), filter = await this.scope(url);
-      const total = await this.db.getFirstAsync<{ n: number }>(`SELECT count(*) n FROM cards c JOIN notes n ON n.id=c.note_id WHERE ${filter.clause}`, ...filter.values);
-      nextDue = future.map(c => c.due).sort()[0] || null;
-      const quota = await this.db.getFirstAsync<{ n: number }>(`SELECT count(*) n FROM cards c JOIN notes n ON n.id=c.note_id WHERE ${filter.clause} AND c.state=0`, ...filter.values);
-      reason = !total!.n ? "finished" : nextDue ? "learning_wait" : quota!.n ? "daily_limit" : "siblings_buried";
-      if (!nextDue && total!.n) nextDue = nextDay(at, 1, p.study_time_zone).toISOString();
-    }
-    return { review_continuation: true, card, server_time: at.toISOString(), study_date: dateKey(at, p.study_time_zone), study_time_zone: p.study_time_zone, counters: await this.counts(rows, p, at), empty_reason: reason, next_due_at: nextDue };
+    if (rows.length) return this.question(rows, p, at);
+    const future = await this.available(url, at, p, true), filter = await this.scope(url);
+    const total = await this.db.getFirstAsync<{ n: number }>(`SELECT count(*) n FROM cards c JOIN notes n ON n.id=c.note_id WHERE ${filter.clause}`, ...filter.values);
+    let nextDue = future.map(c => c.due).sort()[0] || null;
+    const quota = await this.db.getFirstAsync<{ n: number }>(`SELECT count(*) n FROM cards c JOIN notes n ON n.id=c.note_id WHERE ${filter.clause} AND c.state=0`, ...filter.values);
+    const reason = !total!.n ? "finished" : nextDue ? "learning_wait" : quota!.n ? "daily_limit" : "siblings_buried";
+    if (!nextDue && total!.n) nextDue = nextDay(at, 1, p.study_time_zone).toISOString();
+    return { review_continuation: true, card: null, server_time: at.toISOString(), study_date: dateKey(at, p.study_time_zone), study_time_zone: p.study_time_zone, counters: { new: 0, learn: 0, due: 0 }, empty_reason: reason, next_due_at: nextDue };
   }
   private fields(value: unknown, existing: Record<string, string> = {}) {
     if (!value || typeof value !== "object" || Array.isArray(value)) fail();
