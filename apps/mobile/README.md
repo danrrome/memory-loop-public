@@ -6,6 +6,12 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
+## Personal 0.6.12 · Added study counts and prepared the next card in advance
+
+See **New**, **Learn** and **Due** just below the study header. Personal prepares one question ahead, including its front-side media. When you grade a card, the prepared question appears while the previous answer saves on your phone. You can reveal the next answer right away. Grading and typing unlock when the previous save is confirmed.
+
+If the next question is still being prepared, the current card stays visible. A slow save can show a status message after three seconds. Correct typed answers advance without the old delay. Choosing **I don't know** still shows the solution until you tap **Continue**.
+
 ## Personal 0.6.11 · Added a list of images to replace
 
 During study, tap an English illustration and choose **Flag unsuitable image**. Open **Cards → To replace** to see the word, its example and deck. The four cards for a word share one flag. You can remove it or open the word to generate and preview a replacement. The current picture stays until you choose **Save illustration to word**.

@@ -4,7 +4,7 @@
 
 A vocabulary study app for keeping words in context. Build your collection, practise several kinds of recall and let the review schedule follow your answers.
 
-**Android Personal 0.6.11 · Under active development**
+**Android Personal 0.6.12 · Under active development**
 
 ## Screenshots
 
@@ -27,7 +27,7 @@ Unedited captures from Memory Loop Personal 0.6.2 in an Android emulator, using 
 
 ## Install Personal
 
-Download [Memory Loop Personal 0.6.11](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.11/MemoryLoop-0.6.11-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.11) and install it on Android 7 or later.
+Download [Memory Loop Personal 0.6.12](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.12/MemoryLoop-0.6.12-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.12) and install it on Android 7 or later.
 
 Choose a local collection folder when first opening the app. Create a deck, add a note and start studying. Personal does not require a REImproved server account. Keep an independent backup of the complete collection folder, including its media; deleting the folder deletes that collection.
 
@@ -43,7 +43,15 @@ The key is stored in the device's secure store, outside the collection, exports 
 
 Requests go directly to OpenAI, require internet access and are billed to your OpenAI account. The application supplies its model, instructions and independent quality review; you do not need to configure a server address or write prompts. No provider key is distributed with this repository. Manual entry and local study remain available without a key or internet connection.
 
-## Personal 0.6.11 · Added a list of images to replace
+## Personal 0.6.12 · Added study counts and prepared the next card in advance
+
+See **New**, **Learn** and **Due** just below the study header. Personal prepares one question ahead, including its front-side media. When you grade a card, the prepared question appears while the previous answer saves on your phone. You can reveal the next answer right away. Grading and typing unlock when the previous save is confirmed.
+
+If the next question is still being prepared, the current card stays visible. A slow save can show a status message after three seconds. Correct typed answers advance without the old delay. Choosing **I don't know** still shows the solution until you tap **Continue**.
+
+Type checks and automated tests covered delayed saves, duplicate taps, recovery, daily limits and the change of study day. Browser checks used sample cards at three phone widths. This version was not installed or timed on a physical phone.
+
+## Flag an illustration
 
 During study, tap an English illustration and choose **Flag unsuitable image**. Open **Cards → To replace** to see the word, its example and deck. The four cards for a word share one flag. You can remove it or open the word to generate and preview a replacement. The current picture stays until you choose **Save illustration to word**.
 
@@ -63,8 +71,6 @@ Choose **Save style** to remember a description without generating an image. Tap
 
 The previous image stays attached until a replacement is saved. Confirmed images and their note links remain in your local collection folder. The last saved style is reused for the next word. Closing the screen before saving discards the pending preview. Movies decks keep their captured film frames.
 
-Type checks, local collection tests, Android release checks and signature verification passed. Provider tests used simulated responses. Installation on a physical phone and live image generation were not tested.
-
 ## Study statistics
 
 The Statistics tab works locally without a server connection. Select 7, 30, 90 or 365 days or all time, and choose a deck or its whole branch. View activity, answers, distinct studied cards and notes, first card answers, collection composition, retention, ratings and scheduled reviews. Dates use your study time zone.
@@ -73,7 +79,7 @@ Older Personal collections did not retain note creation dates. Those notes remai
 
 ## Current scope
 
-Personal 0.6.11 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. New speech generation and extension capture import are not included in this version. The optional server WordNet database is not bundled with Personal.
+Personal 0.6.12 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. New speech generation and extension capture import are not included in this version. The optional server WordNet database is not bundled with Personal.
 
 This repository contains the installable Personal application and the shared modules it uses. No REImproved server, hosted account or server configuration is required. Features and compatibility continue to evolve during active development.
 
