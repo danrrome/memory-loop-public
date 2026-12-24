@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 import { LocalCollection, localOwner } from "../src/personal/collection";
 import { PersonalClient } from "../src/personal/client";
 import { StudyController } from "../src/study/controller";
+import { editorDraft } from "../src/notes/draft";
+import { studyChanges, studyRendering } from "../src/study/card-edit";
 import { memoryPendingStore } from "../src/study/review-action";
 import { isDeck, type Deck } from "../src/product/decks";
 import { isNote, isCardPage, type Note } from "../src/notes/types";
@@ -215,6 +217,8 @@ test("Personal advances before the review write and keeps a revealed next card o
     const saved = c.grade(3);
     assert.equal(c.snapshot().queue?.card?.note_id,second.id);
     assert.equal(c.snapshot().status,"front");
+    c.beginEdit();
+    assert.ok(!c.snapshot().editing, "A previous grade is still pending");
     assert.deepEqual(c.snapshot().queue?.counters,{ new:1, learn:0, due:0 });
     await hold.started;
     const pending = await store.read(localOwner);
@@ -369,6 +373,121 @@ test("a prepared question never replaces the conflict screen after a stale note 
     assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,0);
     c.stop();
   }finally{f.close();}
+});
+
+// These checks run on temporary SQLite collections, never on a learner's data.
+test("in-study editor preserves the exact side, sibling schedule, media and next question", async () => {
+  for (const back of [false, true]) {
+    const f = fixture(), api = f.open();
+    try {
+      const {controller:c, firstCard} = await studyPair(api, f.sql());
+      const id = String(f.sql().prepare("SELECT note_id FROM cards WHERE id=?").get(firstCard)!.note_id);
+      const original = await api.request(localOwner, "/notes/" + id, isNote);
+      const n = await api.collection.attachIllustration(id, original.version, randomUUID(), approvedImage());
+      await c.start(); await api.collection.open();
+      if (back) c.reveal();
+      const before = c.snapshot(), card = before.queue!.card!;
+      const snapshot = () => ["cards","events","media","decks"].map(table =>
+        f.sql().prepare(`SELECT * FROM ${table} ORDER BY 1`).all());
+      const saved = snapshot();
+      c.beginEdit(); assert.equal(c.snapshot().editing, true);
+      c.reveal(); await c.grade(4); await c.load();
+      assert.equal(c.snapshot().status, before.status);
+      c.finishEdit(); assert.equal(c.snapshot().queue, before.queue);
+      c.beginEdit();
+      const draft = editorDraft(n);
+      const { changes, issue } = studyChanges(n,draft,{...draft,meaning_en:"Light <soft> & steady"});
+      assert.equal(issue,null);
+      assert.deepEqual(changes,{meaning_en:"Light &lt;soft&gt; &amp; steady"});
+      const body = { study_card_id: card.id, expected_card_version:card.version, expected_version:n.version, fields:changes };
+      const key = randomUUID(), path = "/notes/" + id;
+      const result = await write(api,"PATCH",path,isPresentation,body,key);
+      c.finishEdit(result);
+      assert.deepEqual(await write(api,"PATCH",path,isPresentation,body,key),result);
+      const after = c.snapshot();
+      assert.equal(after.status, before.status);
+      assert.equal(after.queue?.card?.id, firstCard);
+      assert.equal(after.queue?.card?.note_version, n.version+1);
+      assert.equal(after.prepared, before.prepared);
+      assert.deepEqual(after.queue?.counters,before.queue?.counters);
+      assert.match(JSON.stringify(after.queue?.card?.presentation.back), /Light <soft> & steady/);
+      const changed = await api.request(localOwner,path,isNote);
+      assert.deepEqual(changed.fields,{...n.fields,...changes});
+      assert.deepEqual(changed.media,n.media);
+      assert.deepEqual(snapshot(),saved);
+      c.reveal(); await c.grade(3);
+      assert.equal(c.snapshot().answered,1);
+      assert.equal(f.sql().prepare("SELECT card_id FROM events").get()!.card_id,Number(firstCard));
+      c.stop(); await api.collection.open();
+      assert.deepEqual((await f.reopen().request(localOwner,path,isNote)).fields,changed.fields);
+    } finally { f.close(); }
+  }
+});
+
+test("in-study editor refuses stale, unrelated and hidden field edits and rolls back failed writes",async()=>{
+  const f=fixture(), api=f.open();
+  try {
+    const {controller:c,second}=await studyPair(api,f.sql());
+    await c.start();await api.collection.open();
+    const card=c.snapshot().queue!.card!, path="/notes/"+card.note_id;
+    const body={study_card_id:card.id,expected_card_version:card.version,expected_version:card.note_version,fields:{meaning_en:"New text"}};
+    const before=await api.request(localOwner,path,isNote);
+    for(const change of [{expected_version:0},{expected_card_version:0},{fields:{image:"bad"}},{fields:{}},{deck_id:"99"},{fields:{word:""}}]){
+      await assert.rejects(write(api,"PATCH",path,isPresentation,{...body,...change}));
+    }
+    await assert.rejects(write(api,"PATCH","/notes/"+second.id,isPresentation,body));
+    f.sql().exec("CREATE TRIGGER fail_edit BEFORE INSERT ON receipts BEGIN SELECT RAISE(ABORT,'fixture failure'); END;");
+    await assert.rejects(write(api,"PATCH",path,isPresentation,body));
+    assert.deepEqual(await api.request(localOwner,path,isNote),before);
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,0);
+    c.stop();
+  }finally{f.close();}
+});
+
+test("in-study editor retains irregular answer gaps and handles editing a shown typing solution",async()=>{
+  const f=fixture(),api=f.open();
+  try {
+    const {controller:c}=await studyPair(api,f.sql(),3);
+    await c.start();await api.collection.open();
+    const card=c.snapshot().queue!.card!, path="/notes/"+card.note_id;
+    const n=await api.request(localOwner,path,isNote);
+    const irregular={...n,fields:{...n.fields,word:"take off",sentence:"She <b>took</b> it <b>off</b>."}};
+    const initial={...editorDraft(n),word:"take off",sentence:"She took it off."};
+    const result=studyChanges(irregular,initial,{...initial,sentence:"She took it off at home."});
+    assert.equal(result.changes.sentence,"She <b>took</b> it <b>off</b> at home.");
+    assert.equal(studyChanges(n,editorDraft(n),{...editorDraft(n),word:" "}).issue,"study_edit_word_error");
+    assert.equal(studyChanges(n,editorDraft(n),{...editorDraft(n),HintEN:"To glow."}).issue,"study_edit_hint_error");
+    await c.gradeTyping("",true);
+    c.beginEdit();assert.equal(c.snapshot().editing,true);
+    const updated=await write(api,"PATCH",path,isPresentation,{study_card_id:card.id,expected_card_version:card.version+1,
+      expected_version:card.note_version,fields:{extra:"A useful reminder"}});
+    c.finishEdit(updated);
+    assert.equal(c.snapshot().status,"answered");
+    assert.equal(c.snapshot().revealedAnswer?.note_version,card.note_version+1);
+    assert.ok(isQueue(c.snapshot().queue));
+    c.beginEdit();
+    const displayed = c.snapshot().queue!.card!;
+    const editedAgain = await write(api,"PATCH",path,isPresentation,{ study_card_id:displayed.id,
+      expected_card_version:displayed.version,expected_version:displayed.note_version,fields:{extra:"Second correction"} });
+    c.finishEdit(editedAgain);
+    assert.equal(c.snapshot().revealedAnswer?.note_version,card.note_version+2);
+    assert.ok(isQueue(c.snapshot().queue));
+    await c.load();assert.notEqual(c.snapshot().queue?.card?.id,card.id);
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,1);
+    c.stop();await api.collection.open();
+  }finally{f.close();}
+});
+
+test("in-study editor keeps unrelated Japanese readings and refreshes changed source fields",()=>{
+  const raw=JSON.stringify({StudyWord:"本[ほん]",StudySentence:"本[ほん]です。",_source_fields_json:JSON.stringify({Expression:"本",Picture:"book.png"})});
+  const fields={word:"本",Expression:"本",MainDefinition:"Book"};
+  const result=JSON.parse(studyRendering(raw,{MainDefinition:"Book"},fields,"japanese_kiku"));
+  assert.equal(result.StudySentence,"本[ほん]です。");
+  assert.equal(result.StudyWord,"本[ほん]");
+  assert.deepEqual(JSON.parse(result._source_fields_json),{Expression:"本",Picture:"book.png",MainDefinition:"Book"});
+  const changed={...fields,Expression:"木"};
+  assert.equal(JSON.parse(studyRendering(raw,{Expression:"木"},changed,"japanese_kiku")).StudyWord,"木");
+  assert.equal(changed.word,"木");
 });
 
 test("per-deck new-card quotas, siblings and parent paths respect the local study day", async () => {

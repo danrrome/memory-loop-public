@@ -34,6 +34,7 @@ export type StudyStatus =
   | "error";
 export type StudyState = {
   status: StudyStatus;
+  editing?: boolean;
   queue: StudyQueue | null;
   // At most one extra front is mounted. It is never a submitted answer.
   prepared?: StudyQueue | null;
@@ -130,6 +131,7 @@ export class StudyController {
     if (!this.state.pending) this.prepare(queue);
   }
   async load() {
+    if (this.state.editing) return;
     // "I don't know" deliberately keeps the full typing solution until
     // Continue. It may already have a prepared question behind it.
     if (this.state.status === "answered") {
@@ -162,7 +164,36 @@ export class StudyController {
     }
   }
   reveal() {
+    if (this.state.editing) return;
     if (this.state.status === "front" && this.state.queue?.card?.template_key !== 'english_typing') this.publish({ status: "back" });
+  }
+  // A modal leaves the original queue mounted. Never edit a speculative
+  // question until the preceding grade has a matching receipt.
+  beginEdit() {
+    if (!this.active || !this.api.prepareNext || !this.state.queue?.card || this.sending ||
+        this.state.pending || this.state.editing || !["front","back","answered"].includes(this.state.status)) return;
+    this.publish({ editing: true });
+  }
+  finishEdit(updated?: CardPresentation | null) {
+    const { queue, editing, status } = this.state;
+    if (!editing) return;
+    if (updated === undefined) { this.publish({ editing: false }); return; }
+    const card = queue?.card;
+    // An edit must advance only the note version of this exact card.
+    if (!updated || !card || updated.card_id !== card.id || updated.template_key !== card.template_key ||
+        updated.card_version !== card.version ||
+        updated.note_version !== card.note_version + 1) {
+      this.publish({ editing: false, queue: null, prepared: null, revealedAnswer: null, status: "conflict" });
+      return;
+    }
+    // Preserve the current side, intervals and counts. Only the note version
+    // used by the next review and the displayed content need to change.
+    this.publish({
+      editing: false, error: null,
+      queue: { ...queue, card: { ...card, note_version: updated.note_version, presentation: updated } },
+      revealedAnswer: status === "answered" ? updated : null,
+    });
+    if (!this.state.prepared && status !== "answered") this.prepare(this.state.queue!);
   }
   async grade(rating: Grade) {
     return this.submit(rating);
@@ -172,6 +203,7 @@ export class StudyController {
   }
   private async submit(rating: Grade, typing?: ReviewBody['typing']) {
     if (
+      this.state.editing ||
       this.state.status !== (typing ? "front" : "back") ||
       !this.state.queue?.card ||
       this.state.pending ||
@@ -230,7 +262,14 @@ export class StudyController {
         try { answer = await this.api.request(this.owner, '/cards/'+receipt.card_id+'/presentation', isPresentation); }
         catch { /* The saved answer remains accepted even if details were deleted. */ }
       }
-      this.publish({pending:null,status:'answered',revealedAnswer:answer,error:null});
+      // Giving up is itself a confirmed review. Carry its receipt version
+      // into the solution so repeated edits use the same current version.
+      const current = this.state.queue;
+      if (this.api.prepareNext && answer && current?.card?.id === receipt.card_id) {
+        const solution = { ...answer, card_version: receipt.card_version };
+        this.publish({ pending: null, status: "answered", revealedAnswer: solution, error: null,
+          queue: { ...current, card: { ...current.card, version: receipt.card_version, presentation: solution } } });
+      } else this.publish({pending:null,status:'answered',revealedAnswer:answer,error:null});
       return;
     }
     if (this.active && receipt.next) {

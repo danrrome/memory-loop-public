@@ -10,7 +10,8 @@ import { dateKey, freshMemory, nextDay, ratings, schedule, type Memory } from ".
 import { localPresentation, localTyping, normalizeAnswer, plain } from "./presentation";
 import { reverseClueLeaks, validateVocabularyHint } from "../../../../src/vocabulary-hint.mjs";
 import { personalQuality } from "./ai-quality";
-import { createFields } from "../notes/draft";
+import { createFields, editableKeys } from "../notes/draft";
+import { studyRendering } from "../study/card-edit";
 import type { PersonalSuggestion } from "./ai-types";
 import { localStatistics } from "./statistics";
 import { messages } from "../locales/messages";
@@ -461,6 +462,21 @@ export class LocalCollection {
         return undefined;
       }
       if (method !== "PATCH") fail();
+      // Rebuild this exact card before committing the edit. A failed render
+      // rolls back the note instead of leaving the learner on an unusable card.
+      // This path never changes scheduling rows, events or media attachments.
+      if (body.study_card_id !== undefined) {
+        const card = await this.card(id(body.study_card_id));
+        if (card.note_id !== n.id || card.version !== body.expected_card_version) fail("STALE_VERSION");
+        const keys = Object.keys(body.fields || {});
+        if (!keys.length || keys.some(key => !editableKeys(n.note_type).includes(key)) || body.deck_id !== undefined) fail();
+        const fields = this.fields(body.fields, JSON.parse(n.fields));
+        if (n.note_type === "japanese_kiku" && (!plain(fields.Expression).trim() || plain(fields.Expression).length > 200)) fail();
+        const rendering = studyRendering(n.rendering, body.fields, fields, n.note_type);
+        await this.db.runAsync("UPDATE notes SET fields=?,word=?,rendering=?,version=version+1 WHERE id=?",
+          JSON.stringify(fields), plain(fields.word || fields.Expression || fields.Question), rendering, n.id);
+        return this.presentation(card);
+      }
       const fields = body.fields ? this.fields(body.fields, JSON.parse(n.fields)) : JSON.parse(n.fields);
       const deckId = body.deck_id === undefined ? String(n.deck_id) : id(body.deck_id);
       await this.deck(deckId);
