@@ -6,6 +6,12 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
+## Personal 0.6.13 · Added a card editor to study sessions
+
+Tap the small pencil in the top-right corner of the current card to edit it without leaving the session. **Basics** shows the most frequently edited fields. **More fields** opens the other text fields for that note type. Save to return to the same side of the card, or cancel to keep the original text.
+
+Edits apply to all cards that share the note. They preserve the review schedule, history and media. The pencil is temporarily disabled while a previous answer is being saved.
+
 ## Personal 0.6.12 · Added study counts and prepared the next card in advance
 
 See **New**, **Learn** and **Due** just below the study header. Personal prepares one question ahead, including its front-side media. When you grade a card, the prepared question appears while the previous answer saves on your phone. You can reveal the next answer right away. Grading and typing unlock when the previous save is confirmed.
