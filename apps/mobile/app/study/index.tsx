@@ -6,7 +6,9 @@ import { GradeButtons } from "../../src/study/GradeButtons";
 import { Screen } from "../../src/ui/Screen";
 import { AppButton } from "../../src/ui/AppButton";
 import { AppText } from "../../src/ui/AppText";
-import { Pressable, View, type TextInput } from "react-native";
+import { Keyboard, Pressable, View, type TextInput } from "react-native";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { StudyEditor } from "../../src/study/StudyEditor";
 import { StudyCounters } from "../../src/product/StudyCounters";
 import { colors } from "../../src/ui/theme";
 import { CardContainer } from "../../src/cards/CardContainer";
@@ -37,7 +39,7 @@ export default function Study() {
     back = state.status === "back" || state.status === "answered" ||
       (holding && (!!state.revealedAnswer || card?.template_key !== "english_typing")),
     shown = state.status === "front" || back || holding,
-    locked = auth.status !== "signed-in" || !!state.pending || waiting,
+    locked = auth.status !== "signed-in" || !!state.pending || waiting || !!state.editing,
     prepared = state.prepared?.card?.presentation,
     counts = state.status === "answered" && state.prepared ? state.prepared.counters : queue?.counters;
   // An unusually long folder write should be visible. Normal transitions
@@ -73,9 +75,23 @@ export default function Study() {
                 <CardContainer side={item[side]} noteType={item.note_type} fontSize={18}
                   templateLabel={item.template_key.replace("english_", "").replace("japanese_", "").toUpperCase()} />
               </StudyImageCard.Provider>
+              {/* Keep the template label centred. The small pencil has a
+                  larger touch target and appears only on the visible card. */}
+              {isPersonal && !hidden && card && item.card_id === card.id ? (
+                <Pressable testID="study-edit-card" accessibilityRole="button" accessibilityLabel={t("study_edit")}
+                  disabled={locked} accessibilityState={{ disabled: locked }}
+                  onPress={() => { Keyboard.dismiss(); controller?.beginEdit(); }}
+                  style={({ pressed }) => ({ position: "absolute", top: 0, right: 2,
+                    width: 44, height: 44, justifyContent: "center", alignItems: "center",
+                    opacity: locked ? 0.35 : pressed ? 1 : 0.82 })}>
+                  <Ionicons name="pencil-outline" size={17} color={colors.muted} />
+                </Pressable>
+              ) : null}
             </View>;
           })}
-          {!back && card?.template_key==='english_typing' ? <TypingAnswer onFocusChange={setFocusedInput} key={owner+':'+card.id} answer={card.presentation.typing!.answer} disabled={locked} error={state.error} onReady={setTypingReady} onAnswer={async text=>{await controller?.gradeTyping(text,false)}}/> : null}
+          {!back && card?.template_key==='english_typing' ? <TypingAnswer onFocusChange={setFocusedInput} key={owner+':'+card.id+':'+card.presentation.typing!.answer} answer={card.presentation.typing!.answer} disabled={locked} error={state.error} onReady={setTypingReady} onAnswer={async text=>{await controller?.gradeTyping(text,false)}}/> : null}
+          {isPersonal && state.editing && card && controller ? <StudyEditor key={card.id}
+            card={card} finish={result => controller.finishEdit(result)} /> : null}
 
         </>
       ) : null}

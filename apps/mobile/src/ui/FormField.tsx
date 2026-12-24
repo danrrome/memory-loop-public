@@ -1,11 +1,11 @@
-import { useId } from "react";
+import { useId, type Ref } from "react";
 import { StyleSheet, TextInput, View, type TextInputProps } from "react-native";
 import { AppText } from "./AppText";
 import { useFontFamily } from "./AppFonts";
 import { colors, radius, spacing } from "./theme";
 
-type Props = TextInputProps & { label: string; error?: string; hint?: string };
-export function FormField({ label, error, hint, style, ...props }: Props) {
+type Props = TextInputProps & { label: string; error?: string; hint?: string; inputRef?: Ref<TextInput> };
+export function FormField({ label, error, hint, style, inputRef, ...props }: Props) {
   const id = useId();
   const fontFamily = useFontFamily("400");
   return (
@@ -14,6 +14,7 @@ export function FormField({ label, error, hint, style, ...props }: Props) {
         {label}
       </AppText>
       <TextInput
+        ref={inputRef}
         {...props}
         accessibilityLabel={label}
         accessibilityLabelledBy={id}
