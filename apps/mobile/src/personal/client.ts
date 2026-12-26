@@ -18,6 +18,7 @@ export class PersonalClient extends AuthenticatedClient {
     return this.collection.prepareNext(scope, current);
   }
   isCurrentStudyDay(queue: StudyQueue) { return this.collection.isCurrentStudyDay(queue); }
+  previewStillEligible(queue: StudyQueue) { return this.collection.previewStillEligible(queue); }
   override async request<T>(owner: string, path: string, validate: (value: unknown) => value is T, intent?: MutationIntent, options: Parameters<AuthenticatedClient["request"]>[4] = {}): Promise<T> {
     if (owner !== localOwner) throw new ProductApiFailure("FORBIDDEN");
     if (options?.signal?.aborted) throw new ProductApiFailure("CANCELLED");

@@ -46,6 +46,7 @@ export type StudyState = {
 type StudyClient = AuthenticatedClient & {
   prepareNext?(owner: string, scope: StudyScope, current: StudyCard): Promise<StudyQueue | null>;
   isCurrentStudyDay?(queue: StudyQueue): boolean;
+  previewStillEligible?(queue: StudyQueue): boolean;
 };
 export class StudyController {
   private state: StudyState = {
@@ -116,15 +117,18 @@ export class StudyController {
       // If the learner was faster than preparation, switch as soon as the
       // question is ready, even while the preceding write is still running.
       if (this.state.status === "saving" && this.origin === queue && !this.state.pending?.body.typing?.give_up) {
-        if (this.api.isCurrentStudyDay?.(next)) this.show(next);
+        if (this.canShowPreview(next)) this.show(next);
       } else if (["front", "back", "answered"].includes(this.state.status)) {
         this.publish({ prepared: next });
       }
     }).catch(() => { /* The ordinary queue read after saving remains available. */ });
   }
+  private canShowPreview(queue: StudyQueue) {
+    return this.api.isCurrentStudyDay?.(queue) && this.api.previewStillEligible?.(queue) !== false;
+  }
   private ready() {
     const next = this.state.prepared;
-    return next?.card && this.api.isCurrentStudyDay?.(next) ? next : null;
+    return next?.card && this.canShowPreview(next) ? next : null;
   }
   private show(queue: StudyQueue) {
     this.publish({ status: queue.card ? "front" : "complete", queue, prepared: null, revealedAnswer: null, error: null });
