@@ -9,7 +9,7 @@ import { AppText } from "../../src/ui/AppText";
 import { Keyboard, Pressable, View, type TextInput } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { StudyEditor } from "../../src/study/StudyEditor";
-import { StudyCounters } from "../../src/product/StudyCounters";
+import { StudyProgressBar } from "../../src/study/StudyProgressBar";
 import { colors } from "../../src/ui/theme";
 import { CardContainer } from "../../src/cards/CardContainer";
 import { StudyImageCard } from "../../src/personal/ImageReplacementAction";
@@ -40,8 +40,7 @@ export default function Study() {
       (holding && (!!state.revealedAnswer || card?.template_key !== "english_typing")),
     shown = state.status === "front" || back || holding,
     locked = auth.status !== "signed-in" || !!state.pending || waiting || !!state.editing,
-    prepared = state.prepared?.card?.presentation,
-    counts = state.status === "answered" && state.prepared ? state.prepared.counters : queue?.counters;
+    prepared = state.prepared?.card?.presentation;
   // An unusually long folder write should be visible. Normal transitions
   // never flash a status label or replace the question with a loading page.
   const [slow, setSlow] = useState(false);
@@ -55,7 +54,10 @@ export default function Study() {
   return (
     <Screen keyboardAware keyboardTarget={focusedInput} compact title={t("study_103d67")} bottomInset
       scrollResetKey={isPersonal ? presentation?.card_id : undefined}
-      belowHeader={isPersonal && shown && counts ? <StudyCounters counters={counts} compact /> : null}
+      belowHeader={isPersonal && shown && card ? <StudyProgressBar
+        key={owner + ":" + deck_id + ":" + include_children}
+        deckId={deck_id} childrenIncluded={include_children === "true"}
+        state={card.state} answered={state.answered} pending={!!state.pending} /> : null}
       actions={<Pressable accessibilityRole="button" disabled={state.status==='saving'} onPress={()=>router.replace({pathname:'/decks/[id]',params:{id:deck_id}})}><AppText style={{color:colors.accent,fontSize:14}}>← {t("decks_a7f1e0")}</AppText></Pressable>} footer={
       state.status==='answered' ? <AppButton label={t('typing_continue')} disabled={!!state.pending && !prepared} onPress={()=>void controller?.load()}/> :
       card && state.status==='front' ? card.template_key==='english_typing' ? <AppButton label={t('typing_unknown')} secondary disabled={locked||typingReady} onPress={()=>void controller?.gradeTyping('',true)}/> : <AppButton label={t("show_answer_94f8d5")} onPress={()=>controller?.reveal()}/> :
