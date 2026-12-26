@@ -490,6 +490,130 @@ test("in-study editor keeps unrelated Japanese readings and refreshes changed so
   assert.equal(changed.word,"木");
 });
 
+// Stage order and day counts share the same real Personal database. Only
+// the test fixture schedules synthetic cards or records synthetic grades.
+test("daily progress prioritises review, then both learning states, then new in live and prepared queues", async () => {
+  const f = fixture(), api = f.open();
+  try {
+    const d = await deck(api), scope = { deck_id: d.id, include_children: true };
+    const intro = await note(api,d,"start"), learning = await note(api,d,"grow");
+    const again = await note(api,d,"shine"), review = await note(api,d,"glow");
+    const sql = f.sql();
+    sql.prepare("UPDATE cards SET due='2027-01-01T00:00:00.000Z' WHERE ord<>0").run();
+    const set = sql.prepare("UPDATE cards SET state=?, due=? WHERE note_id=? AND ord=0");
+    set.run(1,"2026-11-27T10:00:00.000Z",learning.id);
+    set.run(3,"2026-11-27T09:00:00.000Z",again.id);
+    set.run(2,"2026-11-27T11:59:00.000Z",review.id);
+    const progress = await api.collection.studyProgress(scope);
+    assert.deepEqual(progress.due,{done:0,total:1});
+    assert.deepEqual(progress.learn,{done:0,total:2});
+    assert.deepEqual(progress.new,{done:0,total:1});
+    const expected = [review,again,learning,intro];
+    for (let i=0; i<expected.length; i++) {
+      const current = await queue(api,d);
+      assert.equal(current.card?.note_id,expected[i].id);
+      const preview = await api.prepareNext(localOwner,scope,current.card!);
+      assert.equal(preview?.card?.note_id,expected[i+1]?.id);
+      // Hiding each synthetic card isolates the selection rule from the scheduler.
+      sql.prepare("UPDATE cards SET due='2027-01-01T00:00:00.000Z' WHERE note_id=?").run(expected[i].id);
+    }
+    assert.equal(sql.prepare("SELECT count(*) n FROM events").get()!.n,0);
+  } finally { f.close(); }
+});
+
+test("daily progress keeps the current card and expires a preview when a review becomes due",async()=>{
+  const f=fixture(), api=f.open();
+  try {
+    const pair=await studyPair(api,f.sql());
+    const d=await api.request(localOwner,"/decks/"+pair.scope.deck_id,isDeck);
+    const later=await note(api,d,"late");
+    f.sql().prepare("UPDATE cards SET state=2,due='2026-11-27T12:01:00.000Z' WHERE note_id=?").run(later.id);
+    const c=pair.controller;
+    await c.start(); await api.collection.open();
+    assert.equal(c.snapshot().prepared?.card?.state,"new");
+    f.setNow("2026-11-27T12:01:01Z");
+    assert.equal(c.snapshot().queue?.card?.id,pair.firstCard);
+    c.reveal(); await c.grade(4);
+    assert.equal(c.snapshot().queue?.card?.note_id,later.id);
+    assert.equal(c.snapshot().queue?.card?.state,"review");
+    c.stop(); await api.collection.open();
+  } finally { f.close(); }
+});
+
+test("daily progress records committed answers in the original group, survives restart and ignores a replay",async()=>{
+  const f=fixture();let api=f.open();
+  try {
+    const d=await deck(api), scope={deck_id:d.id,include_children:true};
+    await note(api,d);await note(api,d,"shine");
+    // Eight templates offer only two different notes today.
+    assert.deepEqual((await api.collection.studyProgress(scope)).new,{done:0,total:2});
+    const first=await queue(api,d), action=body(first,1);
+    if (action.typing) action.typing={answer:"",give_up:true};
+    await write(api,"POST","/reviews",isReceipt,action,action.review_id);
+    api=f.reopen();
+    await write(api,"POST","/reviews",isReceipt,action,action.review_id);
+    const after=await api.collection.studyProgress(scope);
+    assert.deepEqual(after.new,{done:1,total:2});
+    // The next step belongs to today even while the ten-minute wait runs.
+    assert.deepEqual(after.learn,{done:0,total:1});
+    assert.equal((await queue(api,d)).card?.state,"new");
+    f.setNow("2026-11-27T12:11:00Z");
+    const second=await queue(api,d);
+    assert.equal(second.card?.state,"learning");
+    const again=body(second,1);
+    if (again.typing) again.typing={answer:"",give_up:true};
+    await write(api,"POST","/reviews",isReceipt,again,again.review_id);
+    const repeat=await api.collection.studyProgress(scope);
+    assert.deepEqual(repeat.learn,{done:1,total:2});
+    assert.deepEqual(repeat.new,after.new);
+    f.setNow("2026-11-28T00:01:00Z");
+    const tomorrow=await api.collection.studyProgress(scope);
+    assert.equal(tomorrow.day,"2026-11-28");
+    assert.equal(tomorrow.learn.done+tomorrow.new.done+tomorrow.due.done,0);
+  }finally{f.close();}
+});
+
+test("daily progress applies child limits separately and excludes siblings, outside decks and tomorrow",async()=>{
+  const f=fixture(),api=f.open();
+  try{
+    const d=await deck(api), a=await deck(api,"English::A",1), b=await deck(api,"English::B",5);
+    await note(api,a);await note(api,a,"start");await note(api,b,"shine");
+    const later=await note(api,d,"rain");await note(api,await deck(api,"EnglishTwo"),"snow");
+    f.sql().prepare("UPDATE cards SET state=2, due='2026-11-27T23:59:59.999Z' WHERE note_id=?").run(later.id);
+    const scope={deck_id:d.id,include_children:true};
+    const whole=await api.collection.studyProgress(scope);
+    assert.deepEqual(whole.new,{done:0,total:2});assert.deepEqual(whole.due,{done:0,total:1});
+    assert.equal((await api.collection.studyProgress({...scope,include_children:false})).new.total,0);
+    f.sql().prepare("UPDATE cards SET due='2026-11-28T00:00:00.000Z' WHERE note_id=?").run(later.id);
+    assert.equal((await api.collection.studyProgress(scope)).due.total,0);
+    const q=await queue(api,a), action=body(q);
+    await write(api,"POST","/reviews",isReceipt,action,action.review_id);
+    assert.deepEqual((await api.collection.studyProgress(scope)).new,{done:1,total:2});
+    assert.deepEqual((await api.collection.studyProgress({...scope,deck_id:a.id})).new,{done:1,total:1});
+    assert.deepEqual((await api.collection.studyProgress({...scope,deck_id:b.id})).new,{done:0,total:1});
+  }finally{f.close();}
+});
+
+test("daily progress follows local midnight and a failed write cannot move the bar",async()=>{
+  const f=fixture(),api=f.open();
+  try{
+    const {controller:c,scope}=await studyPair(api,f.sql());
+    await c.start();await api.collection.open();
+    const before=await api.collection.studyProgress(scope);
+    f.sql().exec("CREATE TRIGGER block_progress BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'write error'); END;");
+    c.reveal();await c.grade(4);
+    assert.equal(c.snapshot().status,"uncertain");
+    assert.deepEqual(await api.collection.studyProgress(scope),before);
+    f.sql().exec("DROP TRIGGER block_progress");
+    await c.send();
+    assert.deepEqual((await api.collection.studyProgress(scope)).due,{done:1,total:1});
+    c.stop();await api.collection.open();
+    f.setNow("2027-03-28T00:05:00Z");
+    const dst=await api.collection.studyProgress(scope);
+    assert.equal(new Date(dst.until).toISOString(),"2027-03-28T23:00:00.000Z");
+  }finally{f.close();}
+});
+
 test("per-deck new-card quotas, siblings and parent paths respect the local study day", async () => {
   const f = fixture(), api = f.open();
   try {
