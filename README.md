@@ -4,7 +4,7 @@
 
 A vocabulary study app for keeping words in context. Build your collection, practise several kinds of recall and let the review schedule follow your answers.
 
-**Android Personal 0.6.13 · Under active development**
+**Android Personal 0.6.14 · Under active development**
 
 ## Screenshots
 
@@ -27,7 +27,7 @@ Unedited captures from Memory Loop Personal 0.6.2 in an Android emulator, using 
 
 ## Install Personal
 
-Download [Memory Loop Personal 0.6.13](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.13/MemoryLoop-0.6.13-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.13) and install it on Android 7 or later.
+Download [Memory Loop Personal 0.6.14](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.14/MemoryLoop-0.6.14-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.14) and install it on Android 7 or later.
 
 Choose a local collection folder when first opening the app. Create a deck, add a note and start studying. Personal does not require a REImproved server account. Keep an independent backup of the complete collection folder, including its media; deleting the folder deletes that collection.
 
@@ -43,17 +43,23 @@ The key is stored in the device's secure store, outside the collection, exports 
 
 Requests go directly to OpenAI, require internet access and are billed to your OpenAI account. The application supplies its model, instructions and independent quality review; you do not need to configure a server address or write prompts. No provider key is distributed with this repository. Manual entry and local study remain available without a key or internet connection.
 
-## Personal 0.6.13 · Added a card editor to study sessions
+## Personal 0.6.14 · Added daily progress for the current study stage
+
+Personal now shows one progress bar for the current stage. Reviews come first, followed by learning and relearning, then new cards. The deck screen still shows all three counts.
+
+The first number counts saved answers in this stage today. The second includes those answers and the work scheduled through the end of your study day. Another learning step can increase the total. Progress follows the selected deck and its included subdecks, respects daily limits and survives a restart.
+
+Type checks and tests covered stage order, daily limits, retries, restarts and the change of study day. Browser checks used sample cards at three phone widths. Android release and signature checks passed. This version was not tested on a physical phone.
+
+## Edit a card during study
 
 Tap the small pencil in the top-right corner of the current card to edit it without leaving the session. **Basics** shows the most frequently edited fields. **More fields** opens the other text fields for that note type. Save to return to the same side of the card, or cancel to keep the original text.
 
 Edits apply to all cards that share the note. They preserve the review schedule, history and media. The pencil is temporarily disabled while a previous answer is being saved.
 
-Type checks and automated tests covered repeated edits, stale versions, failed saves and grading after a correction. Browser checks used sample cards at three phone widths. This version was not tested on a physical phone.
+## Background saves
 
-## Study counts and background saves
-
-See **New**, **Learn** and **Due** just below the study header. Personal prepares one question ahead, including its front-side media. When you grade a card, the prepared question appears while the previous answer saves on your phone. You can reveal the next answer right away. Grading and typing unlock when the previous save is confirmed.
+Personal prepares one question ahead, including its front-side media. When you grade a card, the prepared question appears while the previous answer saves on your phone. You can reveal the next answer right away. Grading and typing unlock when the previous save is confirmed.
 
 If the next question is still being prepared, the current card stays visible. A slow save can show a status message after three seconds. Correct typed answers advance without the old delay. Choosing **I don't know** still shows the solution until you tap **Continue**.
 
@@ -85,7 +91,7 @@ Older Personal collections did not retain note creation dates. Those notes remai
 
 ## Current scope
 
-Personal 0.6.13 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. New speech generation and extension capture import are not included in this version. The optional server WordNet database is not bundled with Personal.
+Personal 0.6.14 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. New speech generation and extension capture import are not included in this version. The optional server WordNet database is not bundled with Personal.
 
 This repository contains the installable Personal application and the shared modules it uses. No REImproved server, hosted account or server configuration is required. Features and compatibility continue to evolve during active development.
 

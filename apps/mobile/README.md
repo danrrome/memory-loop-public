@@ -6,6 +6,12 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
+## Personal 0.6.14 · Added daily progress for the current study stage
+
+Personal now shows one progress bar for the current stage. Reviews come first, followed by learning and relearning, then new cards. The deck screen still shows all three counts.
+
+The first number counts saved answers in this stage today. The second includes those answers and the work scheduled through the end of your study day. Another learning step can increase the total. Progress follows the selected deck and its included subdecks, respects daily limits and survives a restart.
+
 ## Personal 0.6.13 · Added a card editor to study sessions
 
 Tap the small pencil in the top-right corner of the current card to edit it without leaving the session. **Basics** shows the most frequently edited fields. **More fields** opens the other text fields for that note type. Save to return to the same side of the card, or cancel to keep the original text.
