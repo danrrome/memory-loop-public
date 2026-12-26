@@ -14,6 +14,7 @@ import { createFields, editableKeys } from "../notes/draft";
 import { studyRendering } from "../study/card-edit";
 import type { PersonalSuggestion } from "./ai-types";
 import { localStatistics } from "./statistics";
+import { readStudyProgress, studyPriority } from "./study-progress";
 import { messages } from "../locales/messages";
 import { assertIllustration, type PersonalIllustration } from "./image-generation";
 import { imageMarkForCard, listImageReplacements, replacementKey, writeImageMark } from "./image-replacements";
@@ -273,7 +274,16 @@ export class LocalCollection {
       WHERE ${filter.clause} AND (? OR c.due<=?)${specific.sql}
       AND(c.state<>0 OR (SELECT count(DISTINCT e.card_id) FROM events e JOIN notes en ON en.id=e.note_id WHERE en.deck_id=d.id AND e.day=? AND e.state_before=0)<d.daily_new_limit)
       AND NOT EXISTS(SELECT 1 FROM events e WHERE e.note_id=c.note_id AND e.card_id<>c.id AND e.day=?)
-      ORDER BY CASE WHEN c.state IN(1,3) THEN 0 WHEN c.state=2 THEN 1 ELSE 2 END,CASE WHEN c.state=0 THEN random() END,c.due,c.id`, ...filter.values, future ? 1 : 0, at.toISOString(), ...specific.values, day, day);
+      ORDER BY ${studyPriority},CASE WHEN c.state=0 THEN random() END,c.due,c.id`, ...filter.values, future ? 1 : 0, at.toISOString(), ...specific.values, day, day);
+  }
+  // This read shares the collection queue and sees only committed events.
+  // It does not participate in grade submission or block showing the front.
+  studyProgress(scope: StudyScope) {
+    return this.transaction(async () => {
+      const filter = await this.scope(new URL(studyPath(scope), "https://local.invalid"));
+      const profile = await this.profile();
+      return readStudyProgress(this.db, filter, this.clock(), profile.study_time_zone);
+    });
   }
   private async newSlots(deckId: number, p: ProductProfile, at: Date) {
     const deck = await this.deck(String(deckId));
@@ -297,6 +307,12 @@ export class LocalCollection {
     const p = await this.profile(), url = new URL(`https://local.invalid/study/next?deck_id=${row.id}&include_children=${children}`);
     return { ...row, id: String(row.id), counters: await this.counts(await this.available(url, at, p), p, at) };
   }
+  // The expiry belongs to this one prepared object. It is private to the
+  // collection and disappears with the preview, without changing any files.
+  private priorityChanges = new WeakMap<StudyQueue, number>();
+  previewStillEligible(queue: StudyQueue) {
+    return this.clock().getTime() < (this.priorityChanges.get(queue) ?? Infinity);
+  }
   /** Every grade moves the current card into the future and buries its
    * siblings. Only a new card consumes a slot in its own deck. Project
    * those facts without writing a grade or guessing the next review date. */
@@ -315,7 +331,21 @@ export class LocalCollection {
       // The final due date depends on the actual grade. Only a committed
       // review can tell us that study is complete or when to come back.
       if (!remaining.length) return null;
-      return this.question(remaining, p, at, reserved);
+      const candidate = await this.question(remaining, p, at, reserved);
+      // A review can become due while a learner is reading the previous
+      // question. Expire lower-priority previews only, never a visible card.
+      if (remaining[0].state !== 2) {
+        const filter = await this.scope(url);
+        const deadline = await this.db.getFirstAsync<{ due: string | null }>(`
+          SELECT min(c.due) AS due FROM cards c JOIN notes n ON n.id=c.note_id
+          WHERE ${filter.clause} AND c.note_id<>? AND c.due>? AND c.due<?
+            AND ${studyPriority} < ?
+            AND NOT EXISTS (SELECT 1 FROM events e WHERE e.day=? AND e.note_id=c.note_id AND e.card_id<>c.id)`,
+          ...filter.values, active.note_id, at.toISOString(), nextDay(at,1,p.study_time_zone).toISOString(),
+          remaining[0].state === 0 ? 2 : 1, candidate.study_date);
+        if (deadline?.due) this.priorityChanges.set(candidate, Date.parse(deadline.due));
+      }
+      return candidate;
     });
   }
   isCurrentStudyDay(queue: StudyQueue) {
