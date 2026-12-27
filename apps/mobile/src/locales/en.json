@@ -1,6 +1,10 @@
 {
   "illustration_scene_sources": "Scene references",
   "study_edit": "Edit card",
+  "study_undo": "Undo last answer",
+  "study_undo_unconfirmed": "Could not confirm the undo. Check access to your collection folder and retry.",
+  "study_undo_retry": "Retry undo",
+  "study_undo_stale": "This answer can no longer be undone. Refresh the question to continue.",
   "study_edit_main": "Basics",
   "study_edit_more": "More fields",
   "study_edit_discard": "Leave without saving your changes?",
