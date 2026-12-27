@@ -15,6 +15,7 @@ import { studyRendering } from "../study/card-edit";
 import type { PersonalSuggestion } from "./ai-types";
 import { localStatistics } from "./statistics";
 import { readStudyProgress, studyPriority } from "./study-progress";
+import { lastReviewId, rememberGrade, restoreGrade } from "./review-undo";
 import { messages } from "../locales/messages";
 import { assertIllustration, type PersonalIllustration } from "./image-generation";
 import { imageMarkForCard, listImageReplacements, replacementKey, writeImageMark } from "./image-replacements";
@@ -211,12 +212,13 @@ export class LocalCollection {
           const old = await this.db.getFirstAsync<{ fingerprint: string; value: string }>("SELECT fingerprint,value FROM receipts WHERE key=?", intent.key);
           if (old) {
             if (old.fingerprint !== fingerprint) fail("IDEMPOTENCY_CONFLICT");
+            const result = JSON.parse(old.value);
+            if (result.undone) fail("STALE_VERSION");
             if (upload) {
               const bytes = await this.media.read(intent.key);
               if (bytes.length !== upload.bytes.length || bytes.some((b, i) => b !== upload.bytes[i])) fail("IDEMPOTENCY_CONFLICT");
             }
             await this.db.execAsync("COMMIT");
-            const result = JSON.parse(old.value);
             return result.deleted ? undefined : url.pathname === "/reviews" ? { ...result.data, replayed: true } : result.data;
           }
         }
@@ -283,6 +285,20 @@ export class LocalCollection {
       const filter = await this.scope(new URL(studyPath(scope), "https://local.invalid"));
       const profile = await this.profile();
       return readStudyProgress(this.db, filter, this.clock(), profile.study_time_zone);
+    });
+  }
+  async undoReview(scope: StudyScope, reviewId: string): Promise<StudyQueue> {
+    return this.transaction(async () => {
+      const at = this.clock(), profile = await this.profile();
+      const url = new URL(studyPath(scope), "https://local.invalid");
+      const restored = await restoreGrade(this.db, await this.scope(url), dateKey(at, profile.study_time_zone), reviewId);
+      // Undo may free a daily slot or unbury siblings. Recompute the counts,
+      // but bring back the exact template instead of drawing a random sibling.
+      const rows = await this.available(url, at, profile);
+      const index = rows.findIndex(row => row.id === restored);
+      if (index < 0) fail("CONFLICT");
+      [rows[0], rows[index]] = [rows[index], rows[0]];
+      return this.question(rows, profile, at);
     });
   }
   private async newSlots(deckId: number, p: ProductProfile, at: Date) {
@@ -516,11 +532,16 @@ export class LocalCollection {
     if (path === "/cards" && method === "GET") return this.browser(url);
     const cardMatch = path.match(/^\/cards\/(\d+)\/presentation$/);
     if (cardMatch && method === "GET") return this.presentation(await this.card(cardMatch[1]));
-    if (path === "/study/next" && method === "GET") return this.queue(url, at);
+    if (path === "/study/next" && method === "GET") {
+      const queue = await this.queue(url, at);
+      const undo_review_id = await lastReviewId(this.db, await this.scope(url), queue.study_date);
+      return undo_review_id ? { ...queue, undo_review_id } : queue;
+    }
     const reviewMatch = path.match(/^\/reviews\/([0-9a-f-]{36})$/);
     if (reviewMatch && method === "GET") {
       const old = await this.db.getFirstAsync<{ value: string }>("SELECT value FROM receipts WHERE key=?", reviewMatch[1]);
-      return old ? { ...JSON.parse(old.value).data, replayed: true } : fail("NOT_FOUND");
+      const receipt = old && JSON.parse(old.value);
+      return receipt && !receipt.undone ? { ...receipt.data, replayed: true } : fail("NOT_FOUND");
     }
     if (path === "/reviews" && method === "POST") return this.review(url, body as ReviewBody, at, intent!.key);
     if (path === "/jobs" && method === "GET") return { items: [], next_cursor: null };
@@ -546,6 +567,8 @@ export class LocalCollection {
       if (!body.typing!.give_up && normalizeAnswer(body.typing!.answer) !== normalizeAnswer(localTyping(this.noteDto(n).fields).answer)) fail("WRONG_ANSWER");
     } else if (body.typing) fail();
     const next = schedule(JSON.parse(c.memory) as Memory, body.rating, at, p);
+    await rememberGrade(this.db, { id: key, card: c.id, note: n.id, deck: n.deck_id, version: c.version + 1,
+      day: dateKey(at, p.study_time_zone), due: c.due, state: c.state, memory: c.memory });
     await this.db.runAsync("UPDATE cards SET memory=?,state=?,due=?,version=version+1 WHERE id=?", JSON.stringify(next), next.state, next.due, c.id);
     await this.db.runAsync("INSERT INTO events(id,card_id,note_id,deck_id,day,state_before,rating,at,detail) VALUES(?,?,?,?,?,?,?,?,?)", key, c.id, n.id, n.deck_id, dateKey(at, p.study_time_zone), c.state, body.rating, at.toISOString(), JSON.stringify({ before: JSON.parse(c.memory), after: next, typing: body.typing ?? null }));
     // A successful answer is durable even if reading the next question fails.

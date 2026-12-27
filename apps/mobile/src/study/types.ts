@@ -18,6 +18,7 @@ export type StudyCard = {
   grade_options: GradeOption[];
 };
 export type StudyQueue = {
+  undo_review_id?: string;
   review_continuation?: boolean;
   card: StudyCard | null;
   server_time: string;
@@ -43,6 +44,7 @@ export function isQueue(value: unknown): value is StudyQueue {
   if (
     !q ||
     typeof q !== "object" ||
+    (q.undo_review_id !== undefined && !/^[0-9a-f-]{36}$/.test(q.undo_review_id)) ||
     !Number.isFinite(Date.parse(q.server_time)) ||
     !/^\d{4}-\d{2}-\d{2}$/.test(q.study_date) ||
     typeof q.study_time_zone !== "string" ||
