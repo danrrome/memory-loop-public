@@ -138,6 +138,46 @@ test("selected-folder recovery preserves grading, media and image flags without 
   } finally { await f.close(); }
 });
 
+test("undo recovers through lost folder confirmation and reinstall without duplicating media", async () => {
+  const f=await fixture();
+  try {
+    let api=await f.open();
+    const deck=await createDeck(api,"English");
+    const scope={deck_id:deck.id, include_children:true};
+    const bytes=new Uint8Array([137,80,78,71]), media=randomUUID();
+    await api.request(localOwner,"/media",(v):v is {id:string}=>!!v,
+      {method:"POST",key:media,path:"/media"},{upload:bytes,uploadMime:"image/png"});
+    await api.request(localOwner,"/notes",isNote,{method:"POST",path:"/notes",key:randomUUID(),body:{
+      deck_id:deck.id,note_type:"english_context",fields:{word:"glow",sentence:"The stars glow at night."},
+      media:[{id:media,kind:"image",field:"image"}],
+    }});
+    const q=await api.request(localOwner,"/study/next?deck_id="+deck.id,isQueue);
+    const card=q.card!, id=randomUUID();
+    const original=f.sql().prepare("SELECT state,due,memory FROM cards WHERE id=?").get(card.id);
+    const action={review_id:id,card_id:card.id,expected_version:card.version,expected_note_version:card.note_version,rating:4,
+      ...(card.template_key==="english_typing"?{typing:{answer:card.presentation.typing!.answer,give_up:false}}:{})};
+    await api.request(localOwner,"/reviews",isReceipt,{method:"POST",key:id,path:"/reviews",body:action});
+    api=await f.reinstall();
+    assert.equal((await api.request(localOwner,"/study/next?deck_id="+deck.id,isQueue)).undo_review_id,id);
+    f.failPublish(true);
+    await assert.rejects(api.collection.undoReview(scope,id));
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,1);
+    f.failPublish(false);f.loseConfirmation();
+    await assert.rejects(api.collection.undoReview(scope,id));
+    // The folder contains the commit already. The next operation replays
+    // it and returns the exact restored template, without a second undo.
+    const undone=await api.collection.undoReview(scope,id);
+    assert.equal(undone.card?.id,card.id);
+    assert.equal(undone.card?.version,card.version+2);
+    api=await f.reinstall();
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,0);
+    assert.deepEqual(f.sql().prepare("SELECT state,due,memory FROM cards WHERE id=?").get(card.id),original);
+    assert.equal((await api.request(localOwner,"/study/next?deck_id="+deck.id,isQueue)).undo_review_id,undefined);
+    assert.deepEqual(await api.download(localOwner,{asset_id:media,mime_type:"image/png"}),bytes);
+    assert.deepEqual(await readdir(join(f.folder,"media")),[media+".bin"]);
+  } finally { await f.close(); }
+});
+
 test("unavailable external folder rolls back the mutation; an uncertain published receipt replays once", async () => {
   const f = await fixture();
   try {

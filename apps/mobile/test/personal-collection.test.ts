@@ -614,6 +614,164 @@ test("daily progress follows local midnight and a failed write cannot move the b
   }finally{f.close();}
 });
 
+// Exercise the public controller and the actual SQLite transaction together.
+// No production collection or real study answers are used in these tests.
+test("undo restores the exact schedule, counters and statistics before grading again", async () => {
+  for (const rating of [1,3,4] as const) {
+    const f=fixture(), api=f.open();
+    try {
+      const {controller:c,firstCard,scope,second}=await studyPair(api,f.sql());
+      const original=() => f.sql().prepare("SELECT state,due,memory FROM cards WHERE id=?").get(firstCard);
+      const before=original(), progress=await api.collection.studyProgress(scope);
+      await c.start();await api.collection.open();
+      const first=c.snapshot().queue!.card!;
+      c.reveal();await c.grade(rating);
+      const id=c.snapshot().undoReviewId!;
+      assert.ok(id);assert.equal(c.snapshot().queue?.card?.note_id,second.id);
+      assert.equal((await api.request(localOwner,"/statistics?period=7",isStatistics)).today.answers,1);
+      await Promise.all([c.undoLast(id),c.undoLast(id)]);
+      const restored=c.snapshot();
+      assert.equal(restored.queue?.card?.id,firstCard);
+      assert.equal(restored.queue?.card?.template_key,first.template_key);
+      assert.equal(restored.queue?.card?.version,first.version+2);
+      assert.equal(restored.status,"back");assert.equal(restored.answered,0);
+      assert.equal(restored.undoReviewId,undefined);
+      assert.deepEqual(original(),before);
+      assert.deepEqual(await api.collection.studyProgress(scope),progress);
+      assert.equal((await api.request(localOwner,"/statistics?period=7",isStatistics)).today.answers,0);
+      await assert.rejects(api.request(localOwner,"/reviews/"+id,isReceipt), /NOT_FOUND/);
+      await c.grade(3);
+      assert.equal(c.snapshot().answered,1);
+      await c.undoLast(id); // A delayed tap may not target the correction.
+      assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,1);
+      assert.equal(f.sql().prepare("SELECT rating FROM events").get()!.rating,3);
+      assert.notEqual(c.snapshot().undoReviewId,id);
+      c.stop(); await api.collection.open();
+    } finally { f.close(); }
+  }
+});
+
+test("undo during a delayed write targets the pending answer and survives a double tap",async()=>{
+  const f=fixture(),api=f.open();
+  try {
+    const {controller:c,firstCard,store}=await studyPair(api,f.sql());
+    await c.start();await api.collection.open();
+    const hold=pauseReview(api);
+    c.reveal();const saving=c.grade(4);
+    await hold.started;
+    const id=c.snapshot().pending!.body.review_id;
+    await c.undoLast(id);await c.undoLast(id);
+    assert.ok(c.snapshot().undoing);
+    c.reveal();await c.grade(1);c.beginEdit();
+    assert.ok(!c.snapshot().editing);
+    assert.equal((await store.read(localOwner))?.body.review_id,id);
+    hold.resume();await saving;
+    assert.equal(c.snapshot().status,"back");
+    assert.equal(c.snapshot().queue?.card?.id,firstCard);
+    assert.equal(c.snapshot().pending,null);assert.equal(await store.read(localOwner),null);
+    assert.equal(c.snapshot().answered,0);
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,0);
+    c.stop();await api.collection.open();
+  } finally { f.close(); }
+});
+
+test("undo reopens typing for correct answers and give-up, preserving subsequent text edits",async()=>{
+  for (const giveUp of [false,true]) {
+    const f=fixture(),api=f.open();
+    try {
+      const {controller:c,firstCard}=await studyPair(api,f.sql(),3);
+      await c.start();await api.collection.open();
+      const card=c.snapshot().queue!.card!;
+      await c.gradeTyping(giveUp?"":card.presentation.typing!.answer,giveUp);
+      if (giveUp) {
+        assert.equal(c.snapshot().status,"answered");
+        c.beginEdit();
+        const edited=await write(api,"PATCH","/notes/"+card.note_id,isPresentation,{
+          study_card_id:firstCard, expected_card_version:card.version+1,
+          expected_version:card.note_version,fields:{meaning_en:"The revised definition"}});
+        c.finishEdit(edited);
+      }
+      await c.undoLast(c.snapshot().undoReviewId!);
+      assert.equal(c.snapshot().status,"front");
+      assert.equal(c.snapshot().queue?.card?.id,firstCard);
+      assert.equal(c.snapshot().revealedAnswer,null);
+      assert.equal(c.snapshot().queue?.card?.note_version,card.note_version+Number(giveUp));
+      if(giveUp)assert.match(JSON.stringify(c.snapshot().queue?.card?.presentation.back),/revised definition/);
+      await c.gradeTyping(card.presentation.typing!.answer,false);
+      assert.equal(c.snapshot().answered,1);
+      assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,1);
+      c.stop(); await api.collection.open();
+    }finally{ f.close(); }
+  }
+});
+
+test("undo on completion survives reopen, frees the new slot and rejects an old review replay", async () => {
+  const f=fixture();let api=f.open();
+  try {
+    const parent=await deck(api), child=await deck(api,"English::A",1);
+    await note(api,child); await note(api,child,"shine");
+    const scope={deck_id:parent.id,include_children:true};
+    const q=await queue(api,parent), action=body(q,4);
+    await write(api,"POST","/reviews",isReceipt,action,action.review_id);
+    api=f.reopen();
+    const c=new StudyController(localOwner,scope,api,memoryPendingStore(),randomUUID);
+    await c.start();
+    assert.equal(c.snapshot().status,"complete");
+    assert.equal(c.snapshot().undoReviewId,action.review_id);
+    assert.equal((await api.collection.studyProgress(scope)).new.done,1);
+    await assert.rejects(api.collection.undoReview({...scope,include_children:false},action.review_id),/CONFLICT/);
+    await c.undoLast(action.review_id);
+    assert.equal(c.snapshot().queue?.card?.id,q.card!.id);
+    assert.equal(c.snapshot().queue?.counters.new,1);
+    assert.equal(c.snapshot().answered,0);
+    assert.deepEqual((await api.collection.studyProgress(scope)).new,{done:0,total:1});
+    await assert.rejects(write(api,"POST","/reviews",isReceipt,action,action.review_id),/STALE_VERSION/);
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,0);
+    c.stop();await api.collection.open();
+    assert.equal((await queue(f.reopen(),parent)).undo_review_id,undefined);
+  }finally{ f.close(); }
+});
+
+test("undo rejects earlier grades, stale versions and other days without deleting history",async()=>{
+  const f=fixture(),api=f.open();
+  try {
+    const {controller:c,scope}=await studyPair(api,f.sql());
+    await c.start();await api.collection.open();
+    c.reveal();await c.grade(4);const first=c.snapshot().undoReviewId!;
+    c.reveal();await c.grade(3);const last=c.snapshot().undoReviewId!;
+    await assert.rejects(api.collection.undoReview(scope,first),/CONFLICT/);
+    await assert.rejects(api.undoReview("other",scope,last),/FORBIDDEN/);
+    f.setNow("2026-11-28T00:00:01Z");
+    await assert.rejects(api.collection.undoReview(scope,last),/CONFLICT/);
+    f.setNow("2026-11-27T12:01:00Z");
+    f.sql().prepare("UPDATE cards SET version=version+1 WHERE id=(SELECT card_id FROM events WHERE id=?)").run(last);
+    await c.undoLast(last);
+    assert.equal(c.snapshot().status,"conflict");
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,2);
+    c.stop();
+  }finally{f.close();}
+});
+
+test("undo failure rolls back the card and event together and a retry retains the same target",async()=>{
+  const f=fixture(),api=f.open();
+  try {
+    const {controller:c,firstCard}=await studyPair(api,f.sql());
+    await c.start();await api.collection.open();c.reveal();await c.grade(4);
+    const id=c.snapshot().undoReviewId!;
+    const snapshot=()=>f.sql().prepare("SELECT * FROM cards WHERE id=?").get(firstCard);
+    const graded=snapshot();
+    f.sql().exec("CREATE TRIGGER reject_undo BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT,'synthetic rollback'); END;");
+    await c.undoLast(id);
+    assert.equal(c.snapshot().status,"undo-error");
+    assert.deepEqual(snapshot(),graded);
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,1);
+    f.sql().exec("DROP TRIGGER reject_undo");
+    await c.undoLast(id); assert.equal(c.snapshot().status,"back");
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,0);
+    c.stop(); await api.collection.open();
+  }finally{f.close();}
+});
+
 test("per-deck new-card quotas, siblings and parent paths respect the local study day", async () => {
   const f = fixture(), api = f.open();
   try {
