@@ -29,12 +29,15 @@ export type StudyStatus =
   | "answered"
   | "saving"
   | "uncertain"
+  | "undo-error"
   | "conflict"
   | "complete"
   | "error";
 export type StudyState = {
   status: StudyStatus;
   editing?: boolean;
+  undoReviewId?: string;
+  undoing?: boolean;
   queue: StudyQueue | null;
   // At most one extra front is mounted. It is never a submitted answer.
   prepared?: StudyQueue | null;
@@ -44,6 +47,7 @@ export type StudyState = {
   revealedAnswer: CardPresentation | null;
 };
 type StudyClient = AuthenticatedClient & {
+  undoReview?(owner: string, scope: StudyScope, reviewId: string): Promise<StudyQueue>;
   prepareNext?(owner: string, scope: StudyScope, current: StudyCard): Promise<StudyQueue | null>;
   isCurrentStudyDay?(queue: StudyQueue): boolean;
   previewStillEligible?(queue: StudyQueue): boolean;
@@ -88,7 +92,7 @@ export class StudyController {
   }
   async start() {
     this.active = true;
-    if (this.sending) return;
+    if (this.sending || this.state.undoing) return;
     const revision = ++this.revision;
     try {
       const pending = this.state.pending || (await this.store.read(this.owner));
@@ -135,7 +139,7 @@ export class StudyController {
     if (!this.state.pending) this.prepare(queue);
   }
   async load() {
-    if (this.state.editing) return;
+    if (this.state.editing || this.state.undoing) return;
     // "I don't know" deliberately keeps the full typing solution until
     // Continue. It may already have a prepared question behind it.
     if (this.state.status === "answered") {
@@ -156,6 +160,7 @@ export class StudyController {
       );
       if (this.active && revision === this.revision) {
         recordPersonalTiming("study_next", performance.now() - started);
+        if (this.api.undoReview) this.publish({ undoReviewId: q.undo_review_id });
         this.show(q);
       }
     } catch (e) {
@@ -168,14 +173,14 @@ export class StudyController {
     }
   }
   reveal() {
-    if (this.state.editing) return;
+    if (this.state.editing || this.state.undoing) return;
     if (this.state.status === "front" && this.state.queue?.card?.template_key !== 'english_typing') this.publish({ status: "back" });
   }
   // A modal leaves the original queue mounted. Never edit a speculative
   // question until the preceding grade has a matching receipt.
   beginEdit() {
     if (!this.active || !this.api.prepareNext || !this.state.queue?.card || this.sending ||
-        this.state.pending || this.state.editing || !["front","back","answered"].includes(this.state.status)) return;
+        this.state.pending || this.state.undoing || this.state.editing || !["front","back","answered"].includes(this.state.status)) return;
     this.publish({ editing: true });
   }
   finishEdit(updated?: CardPresentation | null) {
@@ -205,8 +210,49 @@ export class StudyController {
   async gradeTyping(answer: string, giveUp: boolean) {
     return this.submit(giveUp ? 1 : 4, {answer,give_up:giveUp});
   }
+  // Bind a tap to the answer that was visible to the user. A delayed tap
+  // from an old screen must not undo a more recent answer.
+  async undoLast(reviewId: string) {
+    if (!this.active || !this.api.undoReview || this.state.editing || this.state.undoing || !reviewId) return;
+    if (this.state.pending) {
+      if (this.origin && this.sending && this.state.pending.body.review_id === reviewId) {
+        // A prepared card can already be visible during the preceding write.
+        // Wait for its receipt without removing the protected pending action.
+        this.publish({ undoing: true });
+      }
+      return;
+    }
+    if (this.sending || this.state.undoReviewId !== reviewId ||
+        !["front","back","answered","complete","error","undo-error"].includes(this.state.status)) return;
+    await this.restoreAnswer(reviewId);
+  }
+  private async restoreAnswer(reviewId: string) {
+    if (!this.api.undoReview) return;
+    ++this.revision;
+    this.publish({ undoing: true, pending: null, undoReviewId: reviewId, prepared: null, error: null });
+    try {
+      const queue = await this.api.undoReview(this.owner, this.scope, reviewId);
+      if (!isQueue(queue) || !queue.card) throw new ProductApiFailure("INVALID_RESPONSE", true);
+      const counted = this.seen.delete(reviewId);
+      // Return directly to grading on a normal card. A typing card needs
+      // an empty input, including after giving up or a correct submission.
+      this.publish({ queue, status: queue.card.template_key === "english_typing" ? "front" : "back",
+        answered: counted ? Math.max(0, this.state.answered - 1) : this.state.answered,
+        revealedAnswer: null, undoing: false, undoReviewId: undefined, error: null });
+      this.prepare(queue);
+    } catch (e) {
+      const stale = e instanceof ProductApiFailure && !e.uncertain &&
+        ["CONFLICT","STALE_VERSION","NOT_FOUND"].includes(e.code);
+      // A failed folder confirmation is ambiguous. Block further answers
+      // until the exact same operation has been checked or retried.
+      this.publish({ status: stale ? "conflict" : "undo-error", undoing: false,
+        undoReviewId: stale ? undefined : reviewId, queue: null, revealedAnswer: null,
+        error: stale ? "UNDO_STALE" : "UNDO_UNCONFIRMED" });
+    }
+  }
   private async submit(rating: Grade, typing?: ReviewBody['typing']) {
     if (
+      this.state.undoing ||
       this.state.editing ||
       this.state.status !== (typing ? "front" : "back") ||
       !this.state.queue?.card ||
@@ -253,6 +299,13 @@ export class StudyController {
     const advanced = this.origin && this.state.queue && this.origin !== this.state.queue;
     this.origin = null;
     this.sending = false;
+    if (this.api.undoReview) {
+      if (this.state.undoing) {
+        await this.restoreAnswer(receipt.review_id);
+        return;
+      }
+      this.publish({ undoReviewId: receipt.review_id });
+    }
     if (advanced && this.active && this.state.queue && this.api.isCurrentStudyDay?.(this.state.queue)) {
       // Keep the next card exactly as the learner left it, even if they
       // have already revealed its back. Do not re-randomise the question.
@@ -344,7 +397,7 @@ export class StudyController {
         // No speculative question can be graded after a failed save.
         // Restore the exact old card before handling retry or conflict.
         this.revision++;
-        this.publish({ queue: this.origin, status: "saving", prepared: null, revealedAnswer: null });
+        this.publish({ queue: this.origin, status: "saving", undoing: false, prepared: null, revealedAnswer: null });
         this.origin = null;
       }
       if (
