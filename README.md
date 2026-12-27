@@ -4,7 +4,7 @@
 
 A vocabulary study app for keeping words in context. Build your collection, practise several kinds of recall and let the review schedule follow your answers.
 
-**Android Personal 0.6.14 · Under active development**
+**Android Personal 0.6.15 · Under active development**
 
 ## Screenshots
 
@@ -27,7 +27,7 @@ Unedited captures from Memory Loop Personal 0.6.2 in an Android emulator, using 
 
 ## Install Personal
 
-Download [Memory Loop Personal 0.6.14](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.14/MemoryLoop-0.6.14-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.14) and install it on Android 7 or later.
+Download [Memory Loop Personal 0.6.15](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.15/MemoryLoop-0.6.15-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.15) and install it on Android 7 or later.
 
 Choose a local collection folder when first opening the app. Create a deck, add a note and start studying. Personal does not require a REImproved server account. Keep an independent backup of the complete collection folder, including its media; deleting the folder deletes that collection.
 
@@ -43,13 +43,19 @@ The key is stored in the device's secure store, outside the collection, exports 
 
 Requests go directly to OpenAI, require internet access and are billed to your OpenAI account. The application supplies its model, instructions and independent quality review; you do not need to configure a server address or write prompts. No provider key is distributed with this repository. Manual entry and local study remain available without a key or internet connection.
 
-## Personal 0.6.14 · Added daily progress for the current study stage
+## Personal 0.6.15 · Added undo for the last study answer
+
+Tap the arrow beside the pencil to undo your last answer. A regular card returns with its grading buttons, and a typing card returns with an empty input. You can also undo from the end of a session.
+
+Personal restores the previous schedule and removes the mistaken answer from progress and statistics. Undo applies to one answer from the current study day, within the selected deck or branch. It works for answers saved with 0.6.15 or later.
+
+Tests covered repeated taps, failed writes, lost confirmations, folder recovery and grading again. Browser checks used sample cards at three phone widths. The Android build and signature checks passed. This version was not tested on a physical phone.
+
+## Daily study progress
 
 Personal now shows one progress bar for the current stage. Reviews come first, followed by learning and relearning, then new cards. The deck screen still shows all three counts.
 
 The first number counts saved answers in this stage today. The second includes those answers and the work scheduled through the end of your study day. Another learning step can increase the total. Progress follows the selected deck and its included subdecks, respects daily limits and survives a restart.
-
-Type checks and tests covered stage order, daily limits, retries, restarts and the change of study day. Browser checks used sample cards at three phone widths. Android release and signature checks passed. This version was not tested on a physical phone.
 
 ## Edit a card during study
 
@@ -91,7 +97,7 @@ Older Personal collections did not retain note creation dates. Those notes remai
 
 ## Current scope
 
-Personal 0.6.14 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. New speech generation and extension capture import are not included in this version. The optional server WordNet database is not bundled with Personal.
+Personal 0.6.15 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. New speech generation and extension capture import are not included in this version. The optional server WordNet database is not bundled with Personal.
 
 This repository contains the installable Personal application and the shared modules it uses. No REImproved server, hosted account or server configuration is required. Features and compatibility continue to evolve during active development.
 

@@ -6,6 +6,12 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
+## Personal 0.6.15 · Added undo for the last study answer
+
+Tap the arrow beside the pencil to undo your last answer. A regular card returns with its grading buttons, and a typing card returns with an empty input. You can also undo from the end of a session.
+
+Personal restores the previous schedule and removes the mistaken answer from progress and statistics. Undo applies to one answer from the current study day, within the selected deck or branch. It works for answers saved with 0.6.15 or later.
+
 ## Personal 0.6.14 · Added daily progress for the current study stage
 
 Personal now shows one progress bar for the current stage. Reviews come first, followed by learning and relearning, then new cards. The deck screen still shows all three counts.
