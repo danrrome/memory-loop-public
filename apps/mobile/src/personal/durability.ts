@@ -158,13 +158,25 @@ export class PersonalJournal {
     this.needsScan = false;
     return this.head;
   }
+  async protectSchedule() {
+    await this.catchUp();
+    // Reuse an exact verified restore point on retry. A normal checkpoint
+    // includes the database and media links, never duplicate media bytes.
+    const latest = this.snapshots[0]?.value;
+    if (latest?.cursor.hash === this.head.hash && latest.cursor.sequence === this.head.sequence) {
+      if (!(await this.files.verifyDatabase(latest.database))) throw Error("ROLLBACK_BACKUP_DAMAGED");
+      return;
+    }
+    await this.checkpoint(true);
+  }
   async afterCommit() {
     if (this.head.sequence - (this.snapshots[0]?.value.cursor.sequence ?? 0) < 100) return;
     try { await this.checkpoint(); } catch { /* The verified journal already saved the answer. Retry a checkpoint on a later commit. */ }
   }
-  private async checkpoint() {
+  private async checkpoint(verify = false) {
     const id = this.files.uuid(), name = `checkpoint-${stamp(this.head.sequence)}-${id}.json`;
     const database = await this.files.saveDatabase(`state-${stamp(this.head.sequence)}-${id}.sqlite`);
+    if (verify && !(await this.files.verifyDatabase(database))) throw Error("ROLLBACK_BACKUP_DAMAGED");
     const value: LibrarySnapshot = { format: "memory-loop-personal-checkpoint", version: 1, cursor: { ...this.head }, database };
     await this.files.publishJson("snapshots", name, value);
     this.snapshots.unshift({ name, value });
@@ -193,6 +205,10 @@ export class PersonalJournal {
 export class JournaledDriver implements SqlDriver {
   private session: ChangeSession | undefined;
   constructor(private db: ChangeDatabase, private journal: PersonalJournal) {}
+  async protectSchedule() {
+    if (this.session) throw Error("ROLLBACK_BUSY");
+    await this.journal.protectSchedule();
+  }
   async execAsync(sql: string) {
     if (sql.trim() === "BEGIN IMMEDIATE") {
       await this.journal.catchUp();
@@ -205,6 +221,9 @@ export class JournaledDriver implements SqlDriver {
       const session = this.session; this.session = undefined;
       let bytes: Uint8Array;
       try { bytes = await session.capture(); } finally { await session.close(); }
+      // Android refuses larger changesets during recovery. Refuse them
+      // before publishing, so a large operation cannot strand the folder.
+      if (bytes.length > 16 * 1024 * 1024) throw Error("PERSONAL_CHANGESET_TOO_LARGE");
       if (bytes.length) {
         const cursor = await this.journal.append(bytes);
         await this.db.setCursor(cursor);
