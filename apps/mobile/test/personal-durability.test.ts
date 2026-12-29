@@ -11,6 +11,7 @@ import type { SqlValue } from "../src/cache/store";
 import { isDeck } from "../src/product/decks";
 import { isNote } from "../src/notes/types";
 import { isQueue } from "../src/study/types";
+import { calendarShift } from "../src/personal/schedule-rollback";
 import { isReceipt } from "../src/study/review-action";
 
 const digest = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
@@ -31,6 +32,7 @@ test("server transfer schema matches the actual Android collection schema", asyn
   } finally { sqlite.close(); }
 });
 async function fixture() {
+  let clock = "2026-11-29T12:00:00Z", rejectCheckpoint = false;
   const parent = resolve(import.meta.dirname, "../../../tmp/personal-durability-tests");
   await mkdir(parent, { recursive: true });
   const root = await mkdtemp(join(parent, "test-")), folder = join(root, "library"), working = join(root, "working.sqlite");
@@ -64,7 +66,7 @@ async function fixture() {
     publishChanges: async (name, bytes) => { await writeFile(join(folder, "commits", name), bytes, { flag: "wx" }); return blob("commits", name); },
     readChanges: async expected => { const bytes = await readFile(join(folder, "commits", expected.name)); assert.equal(bytes.length, expected.bytes); assert.equal(digest(bytes), expected.sha256); return bytes; },
     saveDatabase: async name => { await backup(sqlite, join(folder, "snapshots", name)); return blob("snapshots", name); },
-    verifyDatabase: async expected => { try { const actual = await blob("snapshots", expected.name); return actual.sha256 === expected.sha256 && actual.bytes === expected.bytes; } catch { return false; } },
+    verifyDatabase: async expected => { if (rejectCheckpoint) return false; try { const actual = await blob("snapshots", expected.name); return actual.sha256 === expected.sha256 && actual.bytes === expected.bytes; } catch { return false; } },
     restoreDatabase: async expected => {
       assert.equal(await files.verifyDatabase(expected), true);
       sqlite.close();
@@ -88,11 +90,12 @@ async function fixture() {
     const api = new PersonalClient(new LocalCollection(new JournaledDriver(db, journal), {
       write: async (id, bytes) => { const name = id + ".bin"; await writeFile(join(folder, "media", name), bytes); return { file_name: name, sha256: digest(bytes), byte_size: bytes.length }; },
       read: async id => new Uint8Array(await readFile(join(folder, "media", id + ".bin"))),
-    }, () => new Date("2026-11-29T12:00:00Z")));
+    }, () => new Date(clock)));
     return api;
   }
   return {
-    open, folder, db, sql: () => sqlite,
+    open, folder, db, sql: () => sqlite, setTime: (value: string) => { clock = value; },
+    refuseBackup: (value: boolean) => { rejectCheckpoint = value; },
     failPublish: (value: boolean) => { failBeforePublish = value; },
     loseConfirmation: () => { failAfterPublish = true; },
     failCommitOnce: () => { failCommit = true; },
@@ -210,4 +213,108 @@ test("bounded metadata checkpoints recover through a damaged newest snapshot wit
     const records = (await readdir(join(f.folder, "commits"))).filter(n => n.endsWith(".json"));
     assert.ok(records.length <= 200); assert.equal((await readdir(join(f.folder, "media"))).length, 0);
   } finally { await f.close(); }
+});
+
+// Exercise real journal files. A short learning step makes both the clock
+// time and the number of full missed days observable after folder recovery.
+const noPending = async () => false;
+async function missedDays(f: Awaited<ReturnType<typeof fixture>>) {
+  const api = await f.open();
+  await createDeck(api,"English");
+  const deck = await createDeck(api, "English::Words");
+  const scope = {deck_id:deck.id,include_children:true};
+  await api.request(localOwner, "/notes", isNote, { method:"POST", path:"/notes", key:randomUUID(), body:{
+    deck_id:deck.id,note_type:"english_context",fields:{word:"glow",sentence:"The stars glow at night.",meaning_ru:"светиться"},media:[],
+  }});
+  const card = (await api.startStudy(localOwner,scope)).card!, key = randomUUID();
+  await api.request(localOwner,"/reviews",isReceipt,{method:"POST",path:"/reviews",key,body:{
+    review_id:key,card_id:card.id,expected_version:card.version,expected_note_version:card.note_version,rating:1,
+    ...(card.template_key==="english_typing" ? {typing:{give_up:true,answer:""}} : {}),
+  }});
+  f.setTime("2026-11-30T12:00:00Z");
+  assert.deepEqual(await api.collection.rollbackPreview(noPending),{status:"current"});
+  f.setTime("2026-12-03T12:00:00Z");
+  const plan = await api.collection.rollbackPreview(noPending);
+  assert.ok(plan.status==="ready");
+  assert.equal(plan.days,3); assert.equal(plan.from,"2026-11-30");
+  assert.equal(plan.groups[0].name,"English");
+  return {api,scope,plan};
+}
+
+test("rollback covers only missed days, preserves real answers, survives retry and folder recovery",async()=>{
+  const f=await fixture();
+  try {
+    const {api,plan}=await missedDays(f);
+    const events=()=>f.sql().prepare("SELECT * FROM events").all();
+    const cards=()=>f.sql().prepare("SELECT * FROM cards WHERE state=0 ORDER BY id").all();
+    const studied=()=>f.sql().prepare("SELECT * FROM cards WHERE state<>0").get()!;
+    const before=studied(),newCards=cards(),history=events();
+    const head=(await f.db.cursor())!;
+    const apply=()=>api.collection.rollbackSchedule(plan.token,noPending);
+    assert.deepEqual(await api.collection.rollbackSchedule(plan.token,async()=>true),{status:"pending"});
+    assert.deepEqual(await api.collection.rollbackSchedule("old",noPending),{status:"changed"});
+    assert.deepEqual(await f.db.cursor(),head);
+    const both=await Promise.all([apply(),apply()]);
+    assert.deepEqual(both,[{status:"done"},{status:"done"}]);
+    assert.equal((await f.db.cursor())!.sequence,head.sequence+1);
+    const saved=(await readdir(join(f.folder,"snapshots"))).filter(x=>x.endsWith(".json")).sort().at(-1)!;
+    const backup=JSON.parse(await readFile(join(f.folder,"snapshots",saved),"utf8"));
+    assert.deepEqual(backup.cursor,head);
+    const check=new DatabaseSync(join(f.folder,"snapshots",backup.database.name),{readOnly:true});
+    try {assert.deepEqual(check.prepare("SELECT * FROM cards WHERE state<>0").get(),before);} finally {check.close();}
+    const after=studied(),a=JSON.parse(String(before.memory)),b=JSON.parse(String(after.memory));
+    assert.equal(after.due,b.due);
+    for(const k of ["last_review","due"])assert.equal(Date.parse(b[k])-Date.parse(a[k]),3*86400000);
+    assert.deepEqual({...b,last_review:a.last_review,due:a.due},a);
+    assert.deepEqual(cards(),newCards);assert.deepEqual(events(),history);
+    const reopened=await f.reinstall();
+    assert.deepEqual(studied(),after);assert.deepEqual(events(),history);
+    assert.deepEqual(await reopened.collection.rollbackPreview(noPending),{status:"done"});
+    f.setTime("2026-12-04T08:00:00Z");
+    const next=await reopened.collection.rollbackPreview(noPending);
+    assert.ok(next.status==="ready");assert.equal(next.days,1);
+  }finally{await f.close();}
+});
+
+test("rollback is locked after the first question, even without a grade or after restart",async()=>{
+  const f=await fixture();
+  try {
+    const {api,plan,scope}=await missedDays(f);
+    await api.request(localOwner,"/study/next",isQueue);
+    assert.equal((await api.collection.rollbackPreview(noPending)).status,"ready");
+    f.setTime("2026-12-04T00:00:00Z");
+    assert.equal((await api.collection.rollbackSchedule(plan.token,noPending)).status,"changed");
+    assert.ok((await api.startStudy(localOwner,scope)).card);
+    assert.equal((await api.collection.rollbackSchedule(plan.token,noPending)).status,"started");
+    assert.equal((await (await f.reinstall()).collection.rollbackPreview(noPending)).status,"started");
+  }finally{await f.close();}
+});
+
+test("rollback stops on checkpoint failure and recovers a lost confirmation once",async()=>{
+  const f=await fixture();
+  try {
+    const {api,plan}=await missedDays(f);
+    const apply=()=>api.collection.rollbackSchedule(plan.token,noPending);
+    const head=(await f.db.cursor())!;
+    f.refuseBackup(true);
+    await assert.rejects(apply(),/ROLLBACK_BACKUP_DAMAGED/);
+    assert.deepEqual(await f.db.cursor(),head);
+    f.refuseBackup(false);
+    f.failPublish(true);
+    await assert.rejects(apply());
+    assert.deepEqual(await f.db.cursor(),head);
+    f.failPublish(false);
+    f.loseConfirmation();
+    await assert.rejects(apply());
+    assert.deepEqual(await apply(),{status:"done"});
+    assert.equal((await f.db.cursor())!.sequence,head.sequence+1);
+  }finally{await f.close();}
+});
+
+test("rollback calendar handles London clock changes, the year boundary and a leap day",()=>{
+  const day=calendarShift("Europe/London",1);
+  assert.equal(day("2027-03-28T00:00:00Z"),"2027-03-28T23:00:00.000Z");
+  assert.equal(day("2027-10-30T23:00:00Z"),"2027-11-01T00:00:00.000Z");
+  assert.equal(day("2026-12-31T00:00:00Z"),"2027-01-01T00:00:00.000Z");
+  assert.equal(day("2028-02-28T00:00:00Z"),"2028-02-29T00:00:00.000Z");
 });
