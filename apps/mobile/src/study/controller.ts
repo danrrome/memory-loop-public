@@ -47,6 +47,7 @@ export type StudyState = {
   revealedAnswer: CardPresentation | null;
 };
 type StudyClient = AuthenticatedClient & {
+  startStudy?(owner: string, scope: StudyScope): Promise<StudyQueue>;
   undoReview?(owner: string, scope: StudyScope, reviewId: string): Promise<StudyQueue>;
   prepareNext?(owner: string, scope: StudyScope, current: StudyCard): Promise<StudyQueue | null>;
   isCurrentStudyDay?(queue: StudyQueue): boolean;
@@ -153,11 +154,9 @@ export class StudyController {
     this.publish({ status: "loading", queue: keep ? this.state.queue : null, prepared: null, error: null,
       revealedAnswer: keep ? this.state.revealedAnswer : null });
     try {
-      const q = await this.api.request(
-        this.owner,
-        studyPath(this.scope),
-        isQueue,
-      );
+      const q = this.api.startStudy
+        ? await this.api.startStudy(this.owner, this.scope)
+        : await this.api.request(this.owner, studyPath(this.scope), isQueue);
       if (this.active && revision === this.revision) {
         recordPersonalTiming("study_next", performance.now() - started);
         if (this.api.undoReview) this.publish({ undoReviewId: q.undo_review_id });

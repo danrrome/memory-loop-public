@@ -13,6 +13,10 @@ export class PersonalClient extends AuthenticatedClient {
   override canWrite(owner?: string) { return owner === undefined || owner === localOwner; }
   // Only Personal owns the complete scheduler and can prepare another
   // question before it receives the grade. Service keeps its server flow.
+  async startStudy(owner: string, scope: StudyScope) {
+    if (owner !== localOwner) throw new ProductApiFailure("FORBIDDEN");
+    return this.collection.startStudy(scope);
+  }
   async prepareNext(owner: string, scope: StudyScope, current: StudyCard) {
     if (owner !== localOwner) throw new ProductApiFailure("FORBIDDEN");
     return this.collection.prepareNext(scope, current);

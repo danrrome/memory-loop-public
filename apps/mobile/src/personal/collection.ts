@@ -3,7 +3,7 @@ import { ProductApiFailure, type MutationIntent } from "../api/authenticated-cli
 import type { ProductProfile } from "../auth/session-api";
 import type { Note, CardSummary } from "../notes/types";
 import type { Deck, Counters } from "../product/decks";
-import { studyPath, type StudyQueue, type StudyCard, type StudyScope } from "../study/types";
+import { isQueue, studyPath, type StudyQueue, type StudyCard, type StudyScope } from "../study/types";
 import type { ReviewBody, ReviewReceipt } from "../study/review-action";
 import type { PortablePresentationAsset } from "../../../../src/product/presentation-core.mjs";
 import { dateKey, freshMemory, nextDay, ratings, schedule, type Memory } from "./scheduler";
@@ -15,6 +15,7 @@ import { studyRendering } from "../study/card-edit";
 import type { PersonalSuggestion } from "./ai-types";
 import { localStatistics } from "./statistics";
 import { readStudyProgress, studyPriority } from "./study-progress";
+import { markStudyStarted, planRollback, applyRollback, type RollbackState } from "./schedule-rollback";
 import { lastReviewId, rememberGrade, restoreGrade } from "./review-undo";
 import { messages } from "../locales/messages";
 import { assertIllustration, type PersonalIllustration } from "./image-generation";
@@ -114,9 +115,17 @@ export class LocalCollection {
   /** Use the same serialized queue as grading. Even a read first replays
    * any folder change whose local commit was interrupted. Empty transactions
    * do not write a journal file. */
-  private transaction<T>(work: () => Promise<T>) {
+  private transaction<T>(work: () => Promise<T>, protectSchedule = false) {
     const operation = async () => {
-      await this.initialize(); await this.db.execAsync("BEGIN IMMEDIATE");
+      await this.initialize();
+      if (protectSchedule) {
+        // A file checkpoint must be taken before BEGIN, while this queue
+        // still excludes grades and all other writes on the connection.
+        const driver = this.db as SqlDriver & { protectSchedule?: () => Promise<void> };
+        if (!driver.protectSchedule) throw Error("ROLLBACK_BACKUP_UNAVAILABLE");
+        await driver.protectSchedule();
+      }
+      await this.db.execAsync("BEGIN IMMEDIATE");
       try {
         const result = await work();
         await this.db.execAsync("COMMIT"); return result;
@@ -286,6 +295,46 @@ export class LocalCollection {
       const profile = await this.profile();
       return readStudyProgress(this.db, filter, this.clock(), profile.study_time_zone);
     });
+  }
+  // Only the real study controller records entry. Read-only requests for
+  // diagnostics, previews and deck counts cannot consume a missed day.
+  startStudy(scope: StudyScope) {
+    return this.transaction(async () => {
+      const url = new URL(studyPath(scope), "https://local.invalid");
+      const q = await this.studyQueue(url, this.clock());
+      if (!isQueue(q)) fail("INVALID_RESPONSE");
+      if (q.card) await markStudyStarted(this.db, q.study_date);
+      return q;
+    });
+  }
+  private async studyQueue(url: URL, at: Date) {
+    const queue = await this.queue(url, at);
+    const undo_review_id = await lastReviewId(this.db, await this.scope(url), queue.study_date);
+    return undo_review_id ? { ...queue, undo_review_id } : queue;
+  }
+  rollbackPreview(pending: () => Promise<boolean>): Promise<RollbackState> {
+    return this.transaction(async () =>
+      (await planRollback(this.db, this.clock(), (await this.profile()).study_time_zone, pending)).preview);
+  }
+  // Coalesce taps before the preflight read. Otherwise two callers can
+  // both see the old plan and the second might checkpoint the new state.
+  private rollbackInFlight?: { token: string; result: Promise<RollbackState> };
+  async rollbackSchedule(token: string, pending: () => Promise<boolean>): Promise<RollbackState> {
+    if (this.rollbackInFlight) return this.rollbackInFlight.token === token
+      ? this.rollbackInFlight.result : {status:"changed"};
+    const result = this.confirmRollback(token, pending);
+    this.rollbackInFlight = {token, result};
+    try { return await result; }
+    finally { this.rollbackInFlight = undefined; }
+  }
+  private async confirmRollback(token: string, pending: () => Promise<boolean>): Promise<RollbackState> {
+    // Reject late taps before doing any backup work. Confirmation is checked
+    // again inside the protected write in case a review arrived meanwhile.
+    const current = await this.rollbackPreview(pending);
+    if (current.status !== "ready") return current;
+    if (current.token !== token) return { status: "changed" };
+    return this.transaction(async () =>
+      applyRollback(this.db, this.clock, (await this.profile()).study_time_zone, token, pending), true);
   }
   async undoReview(scope: StudyScope, reviewId: string): Promise<StudyQueue> {
     return this.transaction(async () => {
@@ -532,11 +581,7 @@ export class LocalCollection {
     if (path === "/cards" && method === "GET") return this.browser(url);
     const cardMatch = path.match(/^\/cards\/(\d+)\/presentation$/);
     if (cardMatch && method === "GET") return this.presentation(await this.card(cardMatch[1]));
-    if (path === "/study/next" && method === "GET") {
-      const queue = await this.queue(url, at);
-      const undo_review_id = await lastReviewId(this.db, await this.scope(url), queue.study_date);
-      return undo_review_id ? { ...queue, undo_review_id } : queue;
-    }
+    if (path === "/study/next" && method === "GET") return this.studyQueue(url, at);
     const reviewMatch = path.match(/^\/reviews\/([0-9a-f-]{36})$/);
     if (reviewMatch && method === "GET") {
       const old = await this.db.getFirstAsync<{ value: string }>("SELECT value FROM receipts WHERE key=?", reviewMatch[1]);
