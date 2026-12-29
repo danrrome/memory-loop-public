@@ -4,7 +4,7 @@
 
 A vocabulary study app for keeping words in context. Build your collection, practise several kinds of recall and let the review schedule follow your answers.
 
-**Android Personal 0.6.15 · Under active development**
+**Android Personal 0.6.16 · Under active development**
 
 ## Screenshots
 
@@ -27,7 +27,7 @@ Unedited captures from Memory Loop Personal 0.6.2 in an Android emulator, using 
 
 ## Install Personal
 
-Download [Memory Loop Personal 0.6.15](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.15/MemoryLoop-0.6.15-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.15) and install it on Android 7 or later.
+Download [Memory Loop Personal 0.6.16](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.16/MemoryLoop-0.6.16-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.16) and install it on Android 7 or later.
 
 Choose a local collection folder when first opening the app. Create a deck, add a note and start studying. Personal does not require a REImproved server account. Keep an independent backup of the complete collection folder, including its media; deleting the folder deletes that collection.
 
@@ -43,13 +43,21 @@ The key is stored in the device's secure store, outside the collection, exports 
 
 Requests go directly to OpenAI, require internet access and are billed to your OpenAI account. The application supplies its model, instructions and independent quality review; you do not need to configure a server address or write prompts. No provider key is distributed with this repository. Manual entry and local study remain available without a key or internet connection.
 
-## Personal 0.6.15 · Added undo for the last study answer
+## Personal 0.6.16 · Added schedule rollback for missed days
+
+Open **Profile → Schedule rollback** before starting a session. Personal shows the first missed date and the current and proposed counts for each deck group. Confirm once to resume from that day across all decks.
+
+Only full missed days count. The first study card of the day locks the option, even if you leave without grading it. Finish any pending save before trying again. Earlier versions did not record sessions that ended without an answer.
+
+Personal verifies a local backup, then shifts due dates and the last review dates used to calculate intervals by the same number of days. Your actual answer dates, card content and daily limits stay intact. The backup references existing media files in the collection folder.
+
+Tested one, three and seven missed days on an isolated collection. Checks covered repeated taps, backup failure, interrupted saves, folder recovery and clock changes. Browser previews used sample data at three phone widths. The Android release build and signing checks passed. This version has not been tested on a physical phone.
+
+## Last-answer undo
 
 Tap the arrow beside the pencil to undo your last answer. A regular card returns with its grading buttons, and a typing card returns with an empty input. You can also undo from the end of a session.
 
 Personal restores the previous schedule and removes the mistaken answer from progress and statistics. Undo applies to one answer from the current study day, within the selected deck or branch. It works for answers saved with 0.6.15 or later.
-
-Tests covered repeated taps, failed writes, lost confirmations, folder recovery and grading again. Browser checks used sample cards at three phone widths. The Android build and signature checks passed. This version was not tested on a physical phone.
 
 ## Daily study progress
 
@@ -97,7 +105,7 @@ Older Personal collections did not retain note creation dates. Those notes remai
 
 ## Current scope
 
-Personal 0.6.15 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. New speech generation and extension capture import are not included in this version. The optional server WordNet database is not bundled with Personal.
+Personal 0.6.16 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. New speech generation and extension capture import are not included in this version. The optional server WordNet database is not bundled with Personal.
 
 This repository contains the installable Personal application and the shared modules it uses. No REImproved server, hosted account or server configuration is required. Features and compatibility continue to evolve during active development.
 

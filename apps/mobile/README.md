@@ -6,6 +6,14 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
+## Personal 0.6.16 · Added schedule rollback for missed days
+
+Open **Profile → Schedule rollback** before starting a session. Personal shows the first missed date and the current and proposed counts for each deck group. Confirm once to resume from that day across all decks.
+
+Only full missed days count. The first study card of the day locks the option, even if you leave without grading it. Finish any pending save before trying again. Earlier versions did not record sessions that ended without an answer.
+
+Personal verifies a local backup, then shifts due dates and the last review dates used to calculate intervals by the same number of days. Your actual answer dates, card content and daily limits stay intact. The backup references existing media files in the collection folder.
+
 ## Personal 0.6.15 · Added undo for the last study answer
 
 Tap the arrow beside the pencil to undo your last answer. A regular card returns with its grading buttons, and a typing card returns with an empty input. You can also undo from the end of a session.
