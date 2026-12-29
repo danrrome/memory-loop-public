@@ -69,6 +69,8 @@ export default function Profile() {
         label={t("edit_settings_2385d7")}
         onPress={() => router.push("/settings/profile")}
       />
+      {isPersonal ? <AppButton secondary testID="schedule-rollback" label={t("rollback_title")}
+        onPress={() => router.push("/settings/rollback")} /> : null}
       {isPersonal ? <AppButton secondary label={t("personal_ai_settings")} onPress={() => router.push("/settings/openai")}/> : null}
       {remote.error ? <AppText>{failureText(remote.error, t)}</AppText> : null}
       <AppButton
