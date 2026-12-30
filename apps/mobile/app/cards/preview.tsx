@@ -121,7 +121,7 @@ export default function CardPreview() {
       {card ? (
         <>
           <AppText muted variant="caption">
-            {card.template_key.toUpperCase().replace("ENGLISH_", "")}
+            {card.template_key.toUpperCase().replace("ENGLISH_", "")}{card.automaticity!==undefined ? " · "+card.automaticity+"/10" : ""}
           </AppText>
           <CardContainer
             key={owner + ":" + card.card_id + ":" + side}

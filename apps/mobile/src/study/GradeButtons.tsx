@@ -1,5 +1,6 @@
 import type { MessageKey } from "../locales/messages";
 import { View, Pressable } from "react-native";
+import { isPersonal } from "../personal/edition";
 import { AppText } from '../ui/AppText';
 import { colors } from '../ui/theme';
 import { useMessages } from "../product/i18n";
@@ -27,8 +28,8 @@ export function GradeButtons({
   const t = useMessages(),
     names = {
       1: t("again_cdb264"),
-      3: t("good_25f2d4"),
-      4: t("easy_eaefcd"),
+      3: t(isPersonal ? "score_good" : "good_25f2d4"),
+      4: t(isPersonal ? "score_easy" : "easy_eaefcd"),
     };
   return (
     <View style={{ gap: 8, flexDirection:'row' }}>

@@ -36,7 +36,7 @@ export function StudyEditor({ card, finish }: {
     if (!api || !owner) { setLoadError(true); return; }
     const abort = new AbortController();
     setLoadError(false);
-    void api.request(owner, notePath(card.note_id), isNote, undefined, { signal: abort.signal }).then(value => {
+    void api.request(owner, notePath(card.note_id)+"?study_card_id="+card.id, isNote, undefined, { signal: abort.signal }).then(value => {
       if (abort.signal.aborted) return;
       const fields = editorDraft(value);
       setInitial(fields);
@@ -44,7 +44,7 @@ export function StudyEditor({ card, finish }: {
       setNote(value);
     }).catch(() => { if (!abort.signal.aborted) setLoadError(true); });
     return () => abort.abort();
-  }, [api, owner, card.note_id, retry]);
+  }, [api, owner, card.note_id, card.id, retry]);
 
   const section = editSections(card.presentation.note_type);
   const { changes, issue } = note ? studyChanges(note, initial, draft) : { changes: {}, issue: null };

@@ -81,6 +81,7 @@ export default function Study() {
               accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? "no-hide-descendants" : "auto"}>
               <StudyImageCard.Provider value={isPersonal && item.note_type === "english_context" ? item.card_id : null}>
                 <CardContainer side={item[side]} noteType={item.note_type} fontSize={18}
+                  automaticity={item.automaticity}
                   templateLabel={item.template_key.replace("english_", "").replace("japanese_", "").toUpperCase()} />
               </StudyImageCard.Provider>
               {/* The arrow belongs to the last answer, never the hidden
@@ -89,7 +90,7 @@ export default function Study() {
                 <Pressable key={undoId} testID="study-undo" accessibilityRole="button"
                   accessibilityLabel={t("study_undo")} accessibilityState={{ busy: !!state.undoing }}
                   disabled={!!state.undoing || !!state.editing} onPress={undo}
-                  style={({ pressed }) => ({ position: "absolute", top: 0, right: 46,
+                  style={({ pressed }) => ({ position: "absolute", top: 0, right: 44,
                     width: 44, height: 44, justifyContent: "center", alignItems: "center",
                     opacity: pressed ? 1 : 0.92 })}>
                   {state.undoing ? <ActivityIndicator size="small" color={colors.accent} /> :
@@ -110,7 +111,7 @@ export default function Study() {
               ) : null}
             </View>;
           })}
-          {!back && card?.template_key==='english_typing' ? <TypingAnswer onFocusChange={setFocusedInput} key={owner+':'+card.id+':'+card.version+':'+card.presentation.typing!.answer} answer={card.presentation.typing!.answer} disabled={locked} error={state.error} onReady={setTypingReady} onAnswer={async text=>{await controller?.gradeTyping(text,false)}}/> : null}
+          {!back && card?.template_key==='english_typing' ? <TypingAnswer onFocusChange={setFocusedInput} key={owner+':'+card.id+':'+card.version+':'+card.presentation.typing!.answer} answer={card.presentation.typing!.answer} hints={card.presentation.typing!.hints} disabled={locked} error={state.error} onReady={setTypingReady} onAnswer={async text=>{await controller?.gradeTyping(text,false)}}/> : null}
           {isPersonal && state.editing && card && controller ? <StudyEditor key={card.id}
             card={card} finish={result => controller.finishEdit(result)} /> : null}
 

@@ -77,5 +77,6 @@ export type CardPresentation = {
   template_key: PresentationType;
   front: CardSide;
   back: CardSide;
-  typing?: { answer: string };
+  typing?: { answer: string; hints?: boolean };
+  automaticity?: number;
 };

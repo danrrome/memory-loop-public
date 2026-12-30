@@ -277,7 +277,7 @@ export class StudyController {
     // the owner's one recovery slot, but revealing the next answer is safe.
     if (this.api.prepareNext) this.origin = this.state.queue;
     const next = this.ready();
-    if (this.origin && typing?.give_up) {
+    if (this.origin && typing && (typing.give_up || this.origin.card?.presentation.automaticity!==undefined)) {
       this.publish({ status: "answered", pending, revealedAnswer: this.origin.card!.presentation, error: null });
     } else if (next) {
       this.publish({ status: "front", pending, queue: next, prepared: null, error: null });
@@ -312,7 +312,7 @@ export class StudyController {
       this.prepare(this.state.queue);
       return;
     }
-    if (pending.body.typing?.give_up) {
+    if (pending.body.typing && (pending.body.typing.give_up || this.state.queue?.card?.presentation.automaticity!==undefined)) {
       let answer = this.state.queue?.card?.id === receipt.card_id ? this.state.queue.card.presentation : null;
       if (!answer) {
         try { answer = await this.api.request(this.owner, '/cards/'+receipt.card_id+'/presentation', isPresentation); }
@@ -322,7 +322,7 @@ export class StudyController {
       // into the solution so repeated edits use the same current version.
       const current = this.state.queue;
       if (this.api.prepareNext && answer && current?.card?.id === receipt.card_id) {
-        const solution = { ...answer, card_version: receipt.card_version };
+        const solution = { ...answer, card_version: receipt.card_version, automaticity:receipt.automaticity ?? answer.automaticity };
         this.publish({ pending: null, status: "answered", revealedAnswer: solution, error: null,
           queue: { ...current, card: { ...current.card, version: receipt.card_version, presentation: solution } } });
       } else this.publish({pending:null,status:'answered',revealedAnswer:answer,error:null});

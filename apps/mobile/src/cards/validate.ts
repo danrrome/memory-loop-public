@@ -66,6 +66,8 @@ export function isPresentation(value: unknown): value is CardPresentation {
     ].includes(p.template_key)
   )
     return false;
+  if (p.automaticity !== undefined && (!Number.isInteger(p.automaticity) || p.automaticity<0 || p.automaticity>10)) return false;
+  if (p.typing?.hints !== undefined && typeof p.typing.hints !== "boolean") return false;
   if (p.template_key === 'english_typing' && (!p.typing || typeof p.typing.answer !== 'string' || p.typing.answer.length > 512 || !/[\p{L}\p{N}]/u.test(p.typing.answer) || Array.from(p.typing.answer).filter(c => /[\p{L}\p{N}]/u.test(c)).length > 200)) return false;
   let count = 0;
   function nodes(list: unknown, depth = 0): list is RichNode[] {

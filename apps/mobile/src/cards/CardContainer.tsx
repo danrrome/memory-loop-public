@@ -15,12 +15,13 @@ export function CardContainer({
   side,
   fontSize = 18,
   noteType = "english_context",
-  templateLabel,
+  templateLabel, automaticity,
 }: {
   side: CardSide;
   fontSize?: number;
   noteType?: "english_context" | "japanese_kiku" | "japanese_kana";
   templateLabel?: string;
+  automaticity?: number;
 }) {
   const t = useMessages(), [romaji, setRomaji] = useRomajiPreference();
   const labels = {
@@ -42,7 +43,11 @@ export function CardContainer({
   };
   return (
     <ShowRomaji.Provider value={romaji}><Panel style={{padding:0,overflow:'hidden',backgroundColor:'#1e1e2e',gap:0}}>
-      {templateLabel ? <View style={{backgroundColor:colors.surfaceMuted,borderBottomWidth:1,borderBottomColor:colors.line,padding:11}}><AppText muted style={{textAlign:'center',fontSize:11,letterSpacing:1.5}}>{templateLabel}</AppText></View> : null}
+      {templateLabel ? <View style={{backgroundColor:colors.surfaceMuted,borderBottomWidth:1,borderBottomColor:colors.line,
+        minHeight:44,paddingLeft:14,paddingRight:automaticity===undefined?14:94,flexDirection:"row",alignItems:"center",gap:6}}>
+        <AppText muted numberOfLines={1} adjustsFontSizeToFit style={{flex:1,fontSize:11,letterSpacing:1}}>{templateLabel}</AppText>
+        {automaticity!==undefined ? <AppText testID="card-score" style={{fontSize:14,fontWeight:"600",color:automaticity?colors.accent:colors.muted}}>{automaticity}/10</AppText> : null}
+      </View> : null}
       {noteType !== "english_context" ? <View style={{flexDirection:"row",alignItems:"center",justifyContent:"flex-end",paddingHorizontal:18}}><AppText muted variant="caption">{t("show_romaji")}</AppText><Switch accessibilityLabel={t("show_romaji")} value={romaji} onValueChange={setRomaji}/></View> : null}
       <View testID="card-content" style={{ gap: 14, minWidth: 0, padding:18 }}>
         {side.blocks.map((block, i) => (

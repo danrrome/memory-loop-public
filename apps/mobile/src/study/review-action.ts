@@ -19,6 +19,7 @@ export type ReviewReceipt = {
   card_id: string;
   card_version: number;
   answered_at: string;
+  automaticity?: number;
   due: string;
   rating: Grade;
   replayed: boolean;
