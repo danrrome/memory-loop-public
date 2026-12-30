@@ -1,5 +1,6 @@
 import type { CardPresentation, AssetNode } from "../cards/types";
 import { blankTarget, type Sense } from "./meanings";
+import { fieldsForMeaning, appendMeaningReadings } from "./pronunciation";
 import { answerLeaks } from "../../../../src/vocabulary-hint.mjs";
 import type { Note } from "../notes/types";
 import { buildPresentationCore, type PortablePresentationAsset } from "../../../../src/product/presentation-core.mjs";
@@ -35,7 +36,7 @@ export function localPresentation(card: { id: string; version: number; ord: numb
   const assets: PortablePresentationAsset[] = media.map(a => "asset_id" in a
     ? { id: a.asset_id, kind: a.type, mime_type: a.mime_type, path: a.asset_id } : a);
   const specific=meanings?.specific;
-  const f=specific ? {...note.fields, meaning_ru:specific.ru, meaning_en:specific.en, sentence:specific.example} : note.fields;
+  const f=fieldsForMeaning(note,specific);
   const result = buildPresentationCore({ id: card.id, version: card.version, template_ord: card.ord },
     personalPresentationNote(f, note.note_type, note.version, path, study), assets);
   if (!isPresentation(result)) throw Error("INVALID_LOCAL_PRESENTATION");
@@ -44,9 +45,13 @@ export function localPresentation(card: { id: string; version: number; ord: numb
   if (result.template_key==="english_recognition") {
     if (context) result.front.blocks.push(context);
     if (meanings.units.length) {
-      const translated = result.back.blocks.find(b=>b.role==="translation");
-      if (translated) for(const unit of meanings.units)
-        translated.nodes.push({type:"text",text:"\n• "+unit.ru});
+      // Only assets already resolved through the note are eligible to play.
+      const playable = new Map<string, AssetNode>();
+      for (const asset of assets) {
+        if (asset.kind === "audio" && note.media.some(m => m.id === asset.id && m.kind === "audio"))
+          playable.set(asset.id, { type:"audio", label:"word", asset_id:asset.id, mime_type:asset.mime_type });
+      }
+      appendMeaningReadings(result.back, note, meanings.units, playable);
     }
   } else if(result.template_key==="english_typing") {
     const {answer,promptHtml}=localTyping(f);
