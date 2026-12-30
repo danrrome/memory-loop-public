@@ -4,7 +4,7 @@
 
 A vocabulary study app for keeping words in context. Build your collection, practise recognition and typing and let the review schedule follow your answers.
 
-**Android Personal 0.6.18 · Under active development**
+**Android Personal 0.6.19 · Under active development**
 
 ## Screenshots from Personal 0.6.2
 
@@ -27,7 +27,7 @@ The cloze example shows a retired card type. Unedited captures from Memory Loop 
 
 ## Install Personal
 
-Download [Memory Loop Personal 0.6.18](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.18/MemoryLoop-0.6.18-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.18) and install it on Android 7 or later.
+Download [Memory Loop Personal 0.6.19](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.19/MemoryLoop-0.6.19-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.19) and install it on Android 7 or later.
 
 Choose a local collection folder when first opening the app. Create a deck, add a note and start studying. Personal does not require a REImproved server account. Keep an independent backup of the complete collection folder, including its media; deleting the folder deletes that collection.
 
@@ -43,17 +43,23 @@ The key is stored in the device's secure store, outside the collection, exports 
 
 Requests go directly to OpenAI, require internet access and are billed to your OpenAI account. The application supplies its model, instructions and independent quality review; you do not need to configure a server address or write prompts. No provider key is distributed with this repository. Manual entry and local study remain available without a key or internet connection.
 
-## Personal 0.6.18 · Added meaning-specific typing and adjustable hints
+## Personal 0.6.19 · Added pronunciation by meaning
 
-Personal now uses two study modes. Recognition shows the word, example and available media, with selected meanings on the back. Typing asks for the full headword or phrase from a Russian meaning and a sentence gap. Each additional meaning you add gets its own review history. Use **Add meaning** on the note to include a distinct sense with its own example.
+Recognition now groups meanings by pronunciation. Tap the word audio on the front. Turn the card over to hear a different reading beside its meaning. For example, “row” as a line or a rowing action uses /rəʊ/, while “row” as an argument uses /raʊ/.
+
+Typing keeps the sound and transcription hidden until the answer. The answer and the study editor select the reading for that meaning. Notes without alternate readings keep using their original recording.
+
+The update reads pronunciation data stored in your collection. It includes no voice model or private recordings and does not generate speech automatically. Install it over your existing Personal app and keep the same folder.
+
+## Study modes and typing hints
+
+Recognition shows the word, example and available media, with selected meanings on the back. Typing asks for the full headword or phrase from a Russian meaning and a sentence gap. Each additional meaning you add gets its own review history. Use **Add meaning** on the note to include a distinct sense with its own example.
 
 Faded initials are visual hints. Type them yourself. Answers with 1 to 3 letters show no hints, 4 to 6 show one, 7 to 9 show two and longer answers show three. Spaces and punctuation do not count. Turn hints off in the profile for all decks, or choose a setting for a deck and its children. In separated expressions, the intervening words stay visible.
 
 New cards start at 0/10. Existing active cards get a one-time estimate based on their scheduled review. Future answers adjust the score and limit interval growth. Recognition and each typing card are graded separately.
 
 Cloze, reverse and Japanese cards remain stored with their history. Personal excludes them from study, counters and active statistics, so totals can decrease. Existing due dates stay intact. Dictionary entries without a usable example can remain on the back for reference.
-
-Verified hint boundaries, separated expressions, independent schedules, undo and recovery. Checked layouts at phone widths in a browser and verified the signed update and deck counters on an Android phone. No live study grades were submitted during device verification.
 
 ## Review frequency by deck
 
@@ -121,7 +127,7 @@ Older Personal collections did not retain note creation dates. Those notes remai
 
 ## Current scope
 
-Personal 0.6.18 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. New speech generation and extension capture import are not included in this version. The optional server WordNet database is not bundled with Personal.
+Personal 0.6.19 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. New speech generation and extension capture import are not included in this version. The optional server WordNet database is not bundled with Personal.
 
 This repository contains the installable Personal application and the shared modules it uses. No REImproved server, hosted account or server configuration is required. Features and compatibility continue to evolve during active development.
 
