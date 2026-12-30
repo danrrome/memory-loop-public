@@ -6,6 +6,16 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
+## Personal 0.6.18 · Added meaning-specific typing and adjustable hints
+
+Personal now uses two study modes. Recognition shows the word, example and available media, with selected meanings on the back. Typing asks for the full headword or phrase from a Russian meaning and a sentence gap. Each additional meaning you add gets its own review history. Use **Add meaning** on the note to include a distinct sense with its own example.
+
+Faded initials are visual hints. Type them yourself. Answers with 1 to 3 letters show no hints, 4 to 6 show one, 7 to 9 show two and longer answers show three. Spaces and punctuation do not count. Turn hints off in the profile for all decks, or choose a setting for a deck and its children. In separated expressions, the intervening words stay visible.
+
+New cards start at 0/10. Existing active cards get a one-time estimate based on their scheduled review. Future answers adjust the score and limit interval growth. Recognition and each typing card are graded separately.
+
+Cloze, reverse and Japanese cards remain stored with their history. Personal excludes them from study, counters and active statistics, so totals can decrease. Existing due dates stay intact. Dictionary entries without a usable example can remain on the back for reference.
+
 ## Personal 0.6.17 · Added review frequency settings for individual decks
 
 Open the menu beside a deck and choose **Limit and reviews**. Select **Use profile** to follow your general setting, or choose a fixed target from 85% to 95%. You can also choose a target when creating a deck.

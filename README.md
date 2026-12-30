@@ -2,23 +2,23 @@
 
 # Memory Loop
 
-A vocabulary study app for keeping words in context. Build your collection, practise several kinds of recall and let the review schedule follow your answers.
+A vocabulary study app for keeping words in context. Build your collection, practise recognition and typing and let the review schedule follow your answers.
 
-**Android Personal 0.6.17 · Under active development**
+**Android Personal 0.6.18 · Under active development**
 
-## Screenshots
+## Screenshots from Personal 0.6.2
 
 | Decks | Study | Add a word |
 | --- | --- | --- |
 | <img src="art/mobile-decks.png" width="230" alt="Real Memory Loop Personal Android screen showing English decks and daily study counts"> | <img src="art/mobile-study-photo.png" width="230" alt="Real Memory Loop Personal Android study screen showing a cloze card with an original photorealistic puddle illustration and the Show answer button"> | <img src="art/mobile-add-word.png" width="230" alt="Real Memory Loop Personal Android form for adding a word with optional own-key AI assistance"> |
 
-Unedited captures from Memory Loop Personal 0.6.2 in an Android emulator, using the English interface and a separate sample collection. No personal collection or provider key is shown.
+The cloze example shows a retired card type. Unedited captures from Memory Loop Personal 0.6.2 in an Android emulator, using the English interface and a separate sample collection. No personal collection or provider key is shown.
 
 ## What you can do
 
 - Keep decks, notes, images and review history in a local collection folder on your Android device.
 - Study offline, with separate daily limits for each deck and a schedule based on your answers.
-- Practise contextual, recognition, reverse and typed-answer cards. The source also includes Japanese and kana presentations.
+- Recognise an English word in context or type it from a specific meaning.
 - Browse, add and edit notes while retaining their study history.
 - Use your own OpenAI key to analyse an English word or phrase, review the suggested fields and approve them before saving.
 - Reopen the same collection folder after reinstalling to restore the saved material and progress.
@@ -27,7 +27,7 @@ Unedited captures from Memory Loop Personal 0.6.2 in an Android emulator, using 
 
 ## Install Personal
 
-Download [Memory Loop Personal 0.6.17](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.17/MemoryLoop-0.6.17-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.17) and install it on Android 7 or later.
+Download [Memory Loop Personal 0.6.18](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.18/MemoryLoop-0.6.18-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.18) and install it on Android 7 or later.
 
 Choose a local collection folder when first opening the app. Create a deck, add a note and start studying. Personal does not require a REImproved server account. Keep an independent backup of the complete collection folder, including its media; deleting the folder deletes that collection.
 
@@ -43,13 +43,23 @@ The key is stored in the device's secure store, outside the collection, exports 
 
 Requests go directly to OpenAI, require internet access and are billed to your OpenAI account. The application supplies its model, instructions and independent quality review; you do not need to configure a server address or write prompts. No provider key is distributed with this repository. Manual entry and local study remain available without a key or internet connection.
 
-## Personal 0.6.17 · Added review frequency settings for individual decks
+## Personal 0.6.18 · Added meaning-specific typing and adjustable hints
+
+Personal now uses two study modes. Recognition shows the word, example and available media, with selected meanings on the back. Typing asks for the full headword or phrase from a Russian meaning and a sentence gap. Each additional meaning you add gets its own review history. Use **Add meaning** on the note to include a distinct sense with its own example.
+
+Faded initials are visual hints. Type them yourself. Answers with 1 to 3 letters show no hints, 4 to 6 show one, 7 to 9 show two and longer answers show three. Spaces and punctuation do not count. Turn hints off in the profile for all decks, or choose a setting for a deck and its children. In separated expressions, the intervening words stay visible.
+
+New cards start at 0/10. Existing active cards get a one-time estimate based on their scheduled review. Future answers adjust the score and limit interval growth. Recognition and each typing card are graded separately.
+
+Cloze, reverse and Japanese cards remain stored with their history. Personal excludes them from study, counters and active statistics, so totals can decrease. Existing due dates stay intact. Dictionary entries without a usable example can remain on the back for reference.
+
+Verified hint boundaries, separated expressions, independent schedules, undo and recovery. Checked layouts at phone widths in a browser and verified the signed update and deck counters on an Android phone. No live study grades were submitted during device verification.
+
+## Review frequency by deck
 
 Open the menu beside a deck and choose **Limit and reviews**. Select **Use profile** to follow your general setting, or choose a fixed target from 85% to 95%. You can also choose a target when creating a deck.
 
 A card uses the setting of the deck it belongs to, including when you study a whole branch. An individual choice takes priority over the profile. Higher targets generally lead to more frequent reviews. The setting changes future grading decisions and leaves existing due dates and answer history intact.
-
-Tests covered parent sessions, saved grades, changing the profile, renaming a deck and removing a custom target. Browser checks covered both languages at three phone widths. The Android build and signature checks passed. Physical device installation was verified. The frequency selector was tested in a browser preview.
 
 ## Schedule rollback
 
@@ -85,7 +95,7 @@ If the next question is still being prepared, the current card stays visible. A 
 
 ## Flag an illustration
 
-During study, tap an English illustration and choose **Flag unsuitable image**. Open **Cards → To replace** to see the word, its example and deck. The four cards for a word share one flag. You can remove it or open the word to generate and preview a replacement. The current picture stays until you choose **Save illustration to word**.
+During study, tap an English illustration and choose **Flag unsuitable image**. Open **Cards → To replace** to see the word, its example and deck. All cards for the same note share one flag. You can remove it or open the word to generate and preview a replacement. The current picture stays until you choose **Save illustration to word**.
 
 Flags work offline, survive collection recovery and leave the review schedule unchanged. Generating a new image requires your OpenAI key and uses your balance. Movies keeps its original frames.
 
@@ -111,7 +121,7 @@ Older Personal collections did not retain note creation dates. Those notes remai
 
 ## Current scope
 
-Personal 0.6.17 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. New speech generation and extension capture import are not included in this version. The optional server WordNet database is not bundled with Personal.
+Personal 0.6.18 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. New speech generation and extension capture import are not included in this version. The optional server WordNet database is not bundled with Personal.
 
 This repository contains the installable Personal application and the shared modules it uses. No REImproved server, hosted account or server configuration is required. Features and compatibility continue to evolve during active development.
 
