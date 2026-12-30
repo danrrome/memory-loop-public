@@ -3,6 +3,7 @@ import { ProductApiFailure, type MutationIntent } from "../api/authenticated-cli
 import type { ProductProfile } from "../auth/session-api";
 import type { Note, CardSummary } from "../notes/types";
 import type { Deck, Counters } from "../product/decks";
+import { validReviewRetention } from "../product/preferences";
 import { isQueue, studyPath, type StudyQueue, type StudyCard, type StudyScope } from "../study/types";
 import type { ReviewBody, ReviewReceipt } from "../study/review-action";
 import type { PortablePresentationAsset } from "../../../../src/product/presentation-core.mjs";
@@ -42,6 +43,9 @@ const fail = (code = "INVALID_REQUEST"): never => { throw new ProductApiFailure(
 const id = (v: unknown) => { if (!/^[1-9]\d*$/.test(String(v))) fail(); return String(v); };
 const limit = (v: unknown) => { if (!Number.isSafeInteger(v) || Number(v) < 0 || Number(v) > 10000) fail(); return Number(v); };
 const states = ["new", "learning", "review", "relearning"] as const;
+// Stable IDs preserve preferences across renames and moves. Public metadata
+// is already in the folder journal, so older databases need no migration.
+const retentionKey = (deckId: number) => "personal-deck-retention:" + deckId;
 
 // Both a fresh collection and the durable library use this one schema.
 // Device folder grants and journal cursors live in a separate private table.
@@ -368,9 +372,30 @@ export class LocalCollection {
     }
     return counters;
   }
+  private async deckRetention(deckId: number) {
+    const row = await this.db.getFirstAsync<{value:string}>("SELECT value FROM metadata WHERE key=?", retentionKey(deckId));
+    if (!row) return null;
+    const target = Number(row.value);
+    return validReviewRetention(target) ? target : fail("INVALID_RESPONSE");
+  }
+  private async setDeckRetention(deckId: number, target: unknown) {
+    if (target === undefined) return; // A rename or a limit-only edit keeps the override.
+    if (target === null) {
+      await this.db.runAsync("DELETE FROM metadata WHERE key=?",retentionKey(deckId));
+      return;
+    }
+    if (!validReviewRetention(target)) fail();
+    await this.db.runAsync("INSERT OR REPLACE INTO metadata(key,value) VALUES(?,?)", retentionKey(deckId), String(target));
+  }
+  // The same calculation drives the buttons and the actual grade. Always
+  // use the note's deck, even for a question prepared from a parent queue.
+  private async schedulingProfile(profile: ProductProfile, deckId: number): Promise<ProductProfile> {
+    const target = await this.deckRetention(deckId);
+    return target === null ? profile : { ...profile, request_retention: target };
+  }
   private async deckDto(row: DeckRow, at: Date, children = true): Promise<Deck> {
     const p = await this.profile(), url = new URL(`https://local.invalid/study/next?deck_id=${row.id}&include_children=${children}`);
-    return { ...row, id: String(row.id), counters: await this.counts(await this.available(url, at, p), p, at) };
+    return { ...row, id: String(row.id), request_retention: await this.deckRetention(row.id), counters: await this.counts(await this.available(url, at, p), p, at) };
   }
   // The expiry belongs to this one prepared object. It is private to the
   // collection and disappears with the preview, without changing any files.
@@ -418,7 +443,7 @@ export class LocalCollection {
   }
   private async question(rows: AvailableCard[], p: ProductProfile, at: Date, reserved?: { deckId: number; slots: number }): Promise<StudyQueue> {
     const c = await this.card(String(rows[0].id)), presentation = await this.presentation(c);
-    const card: StudyCard = { id: String(c.id), version: c.version, note_id: String(c.note_id), note_version: presentation.note_version, state: states[c.state], template_key: presentation.template_key, presentation, grade_options: ratings(JSON.parse(c.memory), at, p) };
+    const card: StudyCard = { id: String(c.id), version: c.version, note_id: String(c.note_id), note_version: presentation.note_version, state: states[c.state], template_key: presentation.template_key, presentation, grade_options: ratings(JSON.parse(c.memory), at, await this.schedulingProfile(p,c.deck_id)) };
     return { review_continuation: true, card, server_time: at.toISOString(), study_date: dateKey(at, p.study_time_zone), study_time_zone: p.study_time_zone, counters: await this.counts(rows, p, at, reserved), empty_reason: null, next_due_at: null };
   }
   private async queue(url: URL, at: Date): Promise<StudyQueue> {
@@ -479,6 +504,7 @@ export class LocalCollection {
       if (await this.db.getFirstAsync("SELECT id FROM decks WHERE path=?", name)) fail("CONFLICT");
       await this.db.runAsync("INSERT INTO decks(path,daily_new_limit) VALUES(?,?)", name, limit(body.daily_new_limit));
       const row = await this.db.getFirstAsync<DeckRow>("SELECT * FROM decks WHERE id=last_insert_rowid()");
+      await this.setDeckRetention(row!.id, body.request_retention);
       return this.deckDto(row!, at);
     }
     const deckMatch = path.match(/^\/decks\/(\d+)$/);
@@ -488,11 +514,22 @@ export class LocalCollection {
       expected(d.version, method === "DELETE" ? Number(url.searchParams.get("expected_version")) : body.expected_version);
       if (method === "DELETE") {
         const children = await this.db.getAllAsync<{ id: number }>("SELECT id FROM decks WHERE id=? OR substr(lower(path),1,?)=?", d.id, d.path.length + 2, d.path.toLowerCase() + "::");
-        for (const child of children) await this.db.runAsync("DELETE FROM decks WHERE id=?", child.id);
+        for (const child of children) {
+          await this.setDeckRetention(child.id, null);
+          await this.db.runAsync("DELETE FROM decks WHERE id=?", child.id);
+        }
         return undefined;
       }
       if (method !== "PATCH") fail();
-      const renamed = body.path === undefined ? d.path : String(body.path).trim();
+      await this.setDeckRetention(d.id, body.request_retention);
+      // A frequency or daily-limit change is local to this one deck.
+      // Do not change the versions or settings of unrelated descendants.
+      if (body.path === undefined) {
+        const daily = body.daily_new_limit === undefined ? d.daily_new_limit : limit(body.daily_new_limit);
+        await this.db.runAsync("UPDATE decks SET daily_new_limit=?,version=version+1 WHERE id=?", daily, d.id);
+        return this.deckDto(await this.deck(String(d.id)), at);
+      }
+      const renamed = String(body.path).trim();
       if (!renamed || renamed.length > 512 || renamed.split("::").some(s => !s.trim() || s.length > 80) || /[\u0000-\u001f]/.test(renamed) || renamed.toLowerCase().startsWith(d.path.toLowerCase() + "::")) fail();
       const parent = renamed.split("::").slice(0, -1).join("::");
       if (parent && !await this.db.getFirstAsync("SELECT id FROM decks WHERE path=?", parent)) fail("NOT_FOUND");
@@ -611,7 +648,7 @@ export class LocalCollection {
       if (!body.typing || body.rating !== (body.typing.give_up ? 1 : 4)) fail();
       if (!body.typing!.give_up && normalizeAnswer(body.typing!.answer) !== normalizeAnswer(localTyping(this.noteDto(n).fields).answer)) fail("WRONG_ANSWER");
     } else if (body.typing) fail();
-    const next = schedule(JSON.parse(c.memory) as Memory, body.rating, at, p);
+    const next = schedule(JSON.parse(c.memory) as Memory, body.rating, at, await this.schedulingProfile(p,c.deck_id));
     await rememberGrade(this.db, { id: key, card: c.id, note: n.id, deck: n.deck_id, version: c.version + 1,
       day: dateKey(at, p.study_time_zone), due: c.due, state: c.state, memory: c.memory });
     await this.db.runAsync("UPDATE cards SET memory=?,state=?,due=?,version=version+1 WHERE id=?", JSON.stringify(next), next.state, next.due, c.id);

@@ -2,12 +2,15 @@ import {
   ProductApiFailure,
   type AuthenticatedClient,
 } from "../api/authenticated-client";
+import { validReviewRetention } from "./preferences";
 export type Counters = { new: number; learn: number; due: number };
 export type Deck = {
   id: string;
   version: number;
   path: string;
   daily_new_limit: number;
+  // Personal stores an explicit target only when the deck overrides the profile.
+  request_retention?: number | null;
   counters: Counters;
 };
 export function isDeck(value: unknown): value is Deck {
@@ -22,6 +25,7 @@ export function isDeck(value: unknown): value is Deck {
     Number.isInteger(d.daily_new_limit) &&
     d.daily_new_limit >= 0 &&
     d.daily_new_limit <= 10000 &&
+    (d.request_retention == null || validReviewRetention(d.request_retention)) &&
     !!d.counters &&
     ["new", "learn", "due"].every(
       (key) =>
