@@ -1105,6 +1105,42 @@ test("deck frequency follows stable IDs, validates inputs, and resets to the liv
   }finally{f.close();}
 });
 
+test("reading remains selected after reopening an imported note without touching the study schedule", async () => {
+  const f = fixture();
+  let api = f.open();
+  try {
+    const parent = await deck(api);
+    const entry = await write(api, "POST", "/notes", isNote, {
+      deck_id: parent.id, note_type: "english_context",
+      fields: { word:"row", meaning_ru:"ряд", transcription:"/rəʊ/", sentence:"Please take a seat in the front row." },
+    });
+    await write(api, "PATCH", "/notes/"+entry.id, isNote, {expected_version:entry.version,
+      add_meaning:{ru:"ссора",example:"They often have a row about money."}});
+    const db = f.sql(), asset = randomUUID(), key = "personal-senses:"+entry.id;
+    const record = db.prepare("SELECT value FROM metadata WHERE key=?").get(key) as {value:string};
+    const units=JSON.parse(record.value);
+    units[0].reading={headword:"row",ipa:"/raʊ/",asset_id:asset};
+    db.prepare("INSERT INTO media(id,mime) VALUES(?,?)").run(asset,"audio/wav");
+    db.prepare("UPDATE notes SET media=? WHERE id=?").run(JSON.stringify([{id:asset,kind:"audio",field:"sense:0"}]),entry.id);
+    db.prepare("UPDATE metadata SET value=? WHERE key=?").run(JSON.stringify(units),key);
+    const previous=db.prepare("SELECT * FROM cards ORDER BY id").all();
+    api=f.reopen();
+    const list=await api.request(localOwner,"/notes/"+entry.id+"/cards",isCardPage);
+    const id=list.items[2].id;
+    const view=await api.request(localOwner,"/cards/"+id+"/presentation",isPresentation);
+    const edit=await api.request(localOwner,"/notes/"+entry.id+"?study_card_id="+id,isNote);
+    assert.equal(edit.fields.transcription,"/raʊ/");
+    assert.ok(JSON.stringify(view.back).includes(asset));
+    assert.ok(!JSON.stringify(view.front).includes(asset));
+    const changed=await write(api,"PATCH","/notes/"+entry.id,isPresentation,{expected_version:edit.version,
+      study_card_id:id, expected_card_version:list.items[2].version,fields:{transcription:"/raʊ/"}});
+    assert.ok(JSON.stringify(changed.back).includes("raʊ"));
+    const primary=await api.request(localOwner,"/notes/"+entry.id,isNote);
+    assert.equal(primary.fields.transcription,"/rəʊ/");
+    assert.deepEqual(f.sql().prepare("SELECT * FROM cards ORDER BY id").all(),previous);
+  } finally { f.close(); }
+});
+
 test("ghost initials count letters and never disclose one-letter answers",()=>{
   for(const [word,n] of [["I",0],["go",0],["row",0],["read",1],["board",1],["rely on",1],["go away",1],["piss off",2],["remember",2],["get on with",2],["wonderful",2],["keep going",2],["experience",3],["a-b c",0],["a'bc de-fgh",2]] as const)
     assert.equal(hintCount(word),n);
