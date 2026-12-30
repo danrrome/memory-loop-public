@@ -6,7 +6,9 @@ import { dateKey, freshMemory } from "./scheduler";
 import { plainTypingText as plain } from "../../../../src/typing-card-core.mjs";
 import { answerLeaks } from "../../../../src/vocabulary-hint.mjs";
 
-export type Sense = { ru:string; en:string; example:string; pos:string };
+// A reading is optional, so reversing the upgrade needs no changes to old entries.
+export type SenseReading = { headword: string; ipa: string; asset_id: string };
+export type Sense = { ru:string; en:string; example:string; pos:string; reading?: SenseReading };
 const installed = "personal-two-types-v1";
 export const senseKey = (id:number) => "personal-senses:"+id;
 export const initialKey = (id:number) => "personal-score:"+id;
