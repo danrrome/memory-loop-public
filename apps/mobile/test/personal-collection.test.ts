@@ -1,3 +1,6 @@
+import { hintCount } from "../src/personal/active-cards";
+import { initialScore, scoreAfter } from "../src/personal/automaticity";
+import { blankTarget, selectSenses } from "../src/personal/meanings";
 import {readFileSync} from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -18,6 +21,7 @@ import { isReceipt, type ReviewBody } from "../src/study/review-action";
 import { isProfile } from "../src/auth/session-api";
 import { isPresentation } from "../src/cards/validate";
 import type { SqlDriver, SqlValue } from "../src/cache/store";
+import { reviewPlan, reviewOptions } from "../src/personal/automaticity";
 import { dateKey, nextDay, ratings, schedule, freshMemory } from "../src/personal/scheduler";
 import { localPresentation } from "../src/personal/presentation";
 import { preparePersonalSuggestion } from "../src/personal/ai-assistant";
@@ -123,7 +127,7 @@ test("reviewed Personal suggestions bind fields and deck, preserve markup, and s
     const key = randomUUID(), n = await write(api, "POST", "/notes", isNote, payload, key);
     assert.equal((await write(api, "POST", "/notes", isNote, payload, key)).id, n.id);
     assert.equal(f.sql().prepare("SELECT count(*) n FROM notes").get()!.n, 1);
-    assert.equal(f.sql().prepare("SELECT count(*) n FROM cards").get()!.n, 4);
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM cards").get()!.n, 2);
     assert.match(n.fields.sentence, /<b>glow<\/b>/);
     const row = f.sql().prepare("SELECT fields,rendering FROM notes WHERE id=?").get(Number(n.id))!;
     const rendering = JSON.parse(String(row.rendering));
@@ -135,14 +139,14 @@ test("reviewed Personal suggestions bind fields and deck, preserve markup, and s
   } finally { globalThis.fetch = originalFetch; f.close(); }
 });
 
-test("local decks, notes, settings, all four templates and media survive reopening SQLite", async () => {
+test("local decks, notes, settings, both active templates and media survive reopening SQLite", async () => {
   const f = fixture(); let api = f.open();
   try {
     const d = await deck(api), n = await note(api, d);
     const p = await api.request(localOwner, "/me", isProfile);
     await write(api, "PATCH", "/me", isProfile, { expected_version: p.version, display_name: "Local learner", request_retention: 0.925 });
     const cards = await api.request(localOwner, `/notes/${n.id}/cards`, isCardPage);
-    assert.equal(cards.items.length, 4);
+    assert.equal(cards.items.length, 2);
     for (const c of cards.items) assert.ok(isPresentation(await api.request(localOwner, `/cards/${c.id}/presentation`, isPresentation)));
     const key = randomUUID(), bytes = new Uint8Array([137, 80, 78, 71]);
     const isAsset = (v: unknown): v is { id: string; mime_type: string } => !!v && typeof (v as any).id === "string";
@@ -151,7 +155,7 @@ test("local decks, notes, settings, all four templates and media survive reopeni
     assert.equal((await api.request(localOwner, "/me", isProfile)).display_name, "Local learner");
     assert.equal((await api.request(localOwner, `/notes/${n.id}`, isNote)).fields.word, "glow");
     assert.deepEqual(await api.download(localOwner, { asset_id: asset.id, mime_type: asset.mime_type }), bytes);
-    assert.equal((await queue(api, d)).counters.new, 4);
+    assert.equal((await queue(api, d)).counters.new, 2);
   } finally { f.close(); }
 });
 
@@ -177,7 +181,7 @@ test("grading atomically preserves history and receipts across restart; retries 
 
 // A real local queue with only one eligible template per word makes both
 // typing and ordinary transitions deterministic, despite random new cards.
-async function studyPair(api: PersonalClient, sql: DatabaseSync, firstOrd = 0) {
+async function studyPair(api: PersonalClient, sql: DatabaseSync, firstOrd = 1) {
   const d = await deck(api);
   const first = await note(api,d), second = await note(api,d,"shine");
   sql.prepare("UPDATE cards SET due='2027-01-01T00:00:00.000Z' WHERE ord<>?").run(firstOrd);
@@ -242,7 +246,7 @@ test("Personal advances before the review write and keeps a revealed next card o
   } finally { f.close(); }
 });
 
-test("Personal typing advances on success and preserves the solution until Continue on give-up", async () => {
+test("Personal typing preserves the solution until Continue on success and give-up", async () => {
   for (const giveUp of [false,true]) {
     const f=fixture(), api=f.open();
     try {
@@ -251,7 +255,7 @@ test("Personal typing advances on success and preserves the solution until Conti
       await c.start(); await api.collection.open();
       const answer = c.snapshot().queue!.card!.presentation.typing!.answer;
       const saved = c.gradeTyping(giveUp ? "" : answer,giveUp);
-      if (giveUp) {
+      {
         assert.equal(c.snapshot().status,"answered");
         assert.equal(c.snapshot().revealedAnswer?.card_id,firstCard);
         await c.load();
@@ -499,8 +503,8 @@ test("daily progress prioritises review, then both learning states, then new in 
     const intro = await note(api,d,"start"), learning = await note(api,d,"grow");
     const again = await note(api,d,"shine"), review = await note(api,d,"glow");
     const sql = f.sql();
-    sql.prepare("UPDATE cards SET due='2027-01-01T00:00:00.000Z' WHERE ord<>0").run();
-    const set = sql.prepare("UPDATE cards SET state=?, due=? WHERE note_id=? AND ord=0");
+    sql.prepare("UPDATE cards SET due='2027-01-01T00:00:00.000Z' WHERE ord<>1").run();
+    const set = sql.prepare("UPDATE cards SET state=?, due=? WHERE note_id=? AND ord=1");
     set.run(1,"2026-11-27T10:00:00.000Z",learning.id);
     set.run(3,"2026-11-27T09:00:00.000Z",again.id);
     set.run(2,"2026-11-27T11:59:00.000Z",review.id);
@@ -683,7 +687,7 @@ test("undo reopens typing for correct answers and give-up, preserving subsequent
       await c.start();await api.collection.open();
       const card=c.snapshot().queue!.card!;
       await c.gradeTyping(giveUp?"":card.presentation.typing!.answer,giveUp);
-      if (giveUp) {
+      {
         assert.equal(c.snapshot().status,"answered");
         c.beginEdit();
         const edited=await write(api,"PATCH","/notes/"+card.note_id,isPresentation,{
@@ -695,8 +699,8 @@ test("undo reopens typing for correct answers and give-up, preserving subsequent
       assert.equal(c.snapshot().status,"front");
       assert.equal(c.snapshot().queue?.card?.id,firstCard);
       assert.equal(c.snapshot().revealedAnswer,null);
-      assert.equal(c.snapshot().queue?.card?.note_version,card.note_version+Number(giveUp));
-      if(giveUp)assert.match(JSON.stringify(c.snapshot().queue?.card?.presentation.back),/revised definition/);
+      assert.equal(c.snapshot().queue?.card?.note_version,card.note_version+1);
+      assert.match(JSON.stringify(c.snapshot().queue?.card?.presentation.back),/revised definition/);
       await c.gradeTyping(card.presentation.typing!.answer,false);
       assert.equal(c.snapshot().answered,1);
       assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,1);
@@ -791,7 +795,7 @@ test("per-deck new-card quotas, siblings and parent paths respect the local stud
 test("move, delete and stale note versions do not reset another note's memory", async () => {
   const f = fixture(), api = f.open();
   try {
-    const a = await deck(api), b = await deck(api, "Japanese");
+    const a = await deck(api), b = await deck(api, "Other");
     const n = await note(api, a), other = await note(api, a, "shine");
     const before = f.sql().prepare("SELECT memory FROM cards WHERE note_id=? ORDER BY id").all(n.id);
     const moved = await write(api, "PATCH", "/notes/" + n.id, isNote, { expected_version: n.version, deck_id: b.id });
@@ -799,7 +803,7 @@ test("move, delete and stale note versions do not reset another note's memory", 
     assert.deepEqual(f.sql().prepare("SELECT memory FROM cards WHERE note_id=? ORDER BY id").all(n.id), before);
     await assert.rejects(write(api, "PATCH", "/notes/" + n.id, isNote, { expected_version: n.version, fields: { word: "wrong" } }), /STALE_VERSION/);
     await write(api, "DELETE", `/notes/${other.id}?expected_version=${other.version}`, (v): v is undefined => v === undefined);
-    assert.equal(f.sql().prepare("SELECT count(*) n FROM cards").get()!.n, 4);
+    assert.equal(f.sql().prepare("SELECT count(*) n FROM cards").get()!.n, 2);
     assert.deepEqual(f.sql().prepare("SELECT memory FROM cards WHERE note_id=? ORDER BY id").all(n.id), before);
   } finally { f.close(); }
 });
@@ -873,7 +877,7 @@ test("Personal validates English and Russian clues using the existing shared qua
 test("Personal statistics retains imported history, follows :: branches and current deck membership, and never mutates data", async () => {
   const f = fixture(), api = f.open();
   try {
-    const root = await deck(api, "English"), sub = await deck(api, "English::Movies"), other = await deck(api, "Japanese");
+    const root = await deck(api, "English"), sub = await deck(api, "English::Movies"), other = await deck(api, "Other");
     const a = await note(api, root), b = await note(api, sub), c = await note(api, other);
     const sql = f.sql(), card = (n: Note) => Number(sql.prepare("SELECT id FROM cards WHERE note_id=? ORDER BY id LIMIT 1").get(Number(n.id))!.id);
     const ca = card(a), cb = card(b), cc = card(c);
@@ -928,7 +932,7 @@ test("Personal statistics uses the study timezone across midnight and DST, with 
 const imageFixture = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII=";
 const approvedImage = () => ({bytes:decodeIllustration(imageFixture),model:"gpt-image-1.5",style:"Naruto anime, warm colors",review:{depicts_meaning:true as const,follows_style:true as const,no_written_answer:true as const}});
 
-test("one offline mark follows all four cards without changing a pending grade, history or media", async () => {
+test("one offline mark follows both active cards without changing a pending grade, history or media", async () => {
   const f = fixture(), api = f.open(), original = globalThis.fetch;
   try {
     const d = await deck(api), n = await note(api, d), asset = randomUUID();
@@ -941,7 +945,7 @@ test("one offline mark follows all four cards without changing a pending grade, 
     // A double tap sets the requested value twice and cannot invert it.
     await Promise.all([true, true].map(flag => api.collection.setImageMark(n.id, asset, flag)));
     const cards = sql.prepare("SELECT id FROM cards WHERE note_id=?").all(n.id);
-    assert.equal(cards.length, 4);
+    assert.equal(cards.length, 2);
     for (const c of cards) assert.deepEqual(await api.collection.imageMark(String(c.id), asset),
       {noteId: n.id, assetId: asset, marked: true});
     assert.equal(await api.collection.imageMark(q.card!.id, randomUUID()), null);
@@ -1063,12 +1067,12 @@ test("a Personal deck target takes priority in a parent session, for displayed a
     const row=f.sql().prepare("SELECT memory FROM cards WHERE id=?").get(q.card!.id)!;
     const mem=JSON.parse(String(row.memory));
     const custom={...saved,request_retention:0.95};
-    assert.deepEqual(q.card!.grade_options,ratings(mem,f.now(),custom));
+    assert.deepEqual(q.card!.grade_options,reviewOptions(mem,f.now(),custom));
     const action=body(q);
     const receipt=await write(api,"POST","/reviews",isReceipt,action,action.review_id);
-    assert.equal(receipt.due,schedule(mem,4,f.now(),custom).due);
+    assert.equal(receipt.due,reviewPlan(mem,4,f.now(),custom).next.due);
     assert.deepEqual(JSON.parse(String(f.sql().prepare("SELECT memory FROM cards WHERE id=?").get(q.card!.id)!.memory)),
-      schedule(mem,4,f.now(),custom));
+      reviewPlan(mem,4,f.now(),custom).next);
     assert.equal((await api.request(localOwner,"/me",isProfile)).request_retention,0.925);
     assert.equal((await api.request(localOwner,"/decks/"+root.id,isDeck)).request_retention,null);
     assert.equal((await f.reopen().request(localOwner,"/decks/"+sub.id,isDeck)).request_retention,0.95);
@@ -1096,7 +1100,94 @@ test("deck frequency follows stable IDs, validates inputs, and resets to the liv
     const profile=await api.request(localOwner,"/me",isProfile);
     const updated=await write(api,"PATCH","/me",isProfile,{expected_version:profile.version,request_retention:0.85});
     const q=await queue(api,parent);
-    assert.deepEqual(q.card!.grade_options,ratings(freshMemory(f.now()),f.now(),updated));
+    assert.deepEqual(q.card!.grade_options,reviewOptions(freshMemory(f.now()),f.now(),updated));
     assert.deepEqual(old(),snapshot);
+  }finally{f.close();}
+});
+
+test("ghost initials count letters and never disclose one-letter answers",()=>{
+  for(const [word,n] of [["I",0],["go",0],["row",0],["read",1],["board",1],["rely on",1],["go away",1],["piss off",2],["remember",2],["get on with",2],["wonderful",2],["keep going",2],["experience",3],["a-b c",0],["a'bc de-fgh",2]] as const)
+    assert.equal(hintCount(word),n);
+  assert.equal(blankTarget("They have a row.","row"),"They have a […].");
+  assert.equal(blankTarget("They have a quarrel.","row"),"");
+  assert.equal(blankTarget("We rely entirely on evidence.","rely on"),"We […] entirely […] evidence.");
+  assert.equal(blankTarget("I get on with them.","get on with"),"I […] them.");
+  assert.equal(blankTarget("They put the meeting off.","put off"),"They […] the meeting […].");
+  assert.equal(blankTarget("We rely entirely. On Monday we leave.","rely on"),"");
+  assert.equal(blankTarget("We get breakfast.","get on with"),"");
+});
+test("automaticity respects the ten caps and Vocabulary first steps, including short relearning",async()=>{
+  const profile=await profileForTest(),at=new Date("2026-12-30T10:00:00Z");
+  assert.equal(initialScore(0,at.toISOString(),"2026-12-30","Europe/London"),0);
+  assert.equal(initialScore(2,"2027-03-30T00:00:00Z","2026-12-30","Europe/London"),8);
+  assert.equal(scoreAfter(10,4),10);assert.equal(scoreAfter(7,3),6);assert.equal(scoreAfter(10,1),1);
+  for(const [i,n] of [1,2,3,4,5,7,8,9,10,12].entries()){
+    const memory={...freshMemory(at),automaticity:i+1};
+    const a=reviewPlan(memory,4,at,profile);
+    assert.equal(a.next.scheduled_days,n);
+    assert.equal(reviewOptions(memory,at,profile)[2].interval_seconds,n*86400);
+  }
+  let state={...freshMemory(at),automaticity:6};
+  for(const n of [7,14,28,56,112,224,448,448]){
+    const start=new Date(state.due);
+    const a=reviewPlan(state,4,start,profile);
+    assert.equal(a.next.scheduled_days,n);
+    assert.equal(a.next.due,nextDay(start,n,profile.study_time_zone).toISOString());
+    state={...a.next,automaticity:a.policy.score};
+  }
+  const next=reviewPlan(state,3,new Date(state.due),profile);
+  assert.equal(next.next.automaticity,9);assert.ok(next.next.scheduled_days<=224);
+  const failed=reviewPlan(state,1,new Date(state.due),profile);
+  assert.equal(failed.next.automaticity,1);assert.equal(failed.next.scheduled_days,0);
+  assert.equal(Date.parse(failed.next.due)-Date.parse(state.due),(profile.again_delay_minutes??10)*60000);
+});
+test("only two active card types, inherited hint controls, separate meanings, undo and restart",async()=>{
+  const f=fixture();let api=f.open();
+  try{
+    const parent=await deck(api),d=await deck(api,"English::Travel");
+    const n=await write(api,"POST","/notes",isNote,{deck_id:d.id,note_type:"english_context",fields:{
+      word:"board",meaning_en:"a thin piece of wood",meaning_ru:"доска",sentence:"I cut a wooden <b>board</b>."}});
+    const updated=await write(api,"PATCH","/notes/"+n.id,isNote,{expected_version:n.version,
+      add_meaning:{ru:"совет, правление",example:"The board has seven members."}});
+    await assert.rejects(write(api,"PATCH","/notes/"+n.id,isNote,{expected_version:updated.version,
+      add_meaning:{ru:"правление",example:"The board holds meetings."}}));
+    await assert.rejects(write(api,"PATCH","/notes/"+n.id,isNote,{expected_version:updated.version,
+      add_meaning:{ru:"ссора",example:"They have a quarrel."}}));
+    await write(api,"PATCH","/notes/"+n.id,isNote,{expected_version:updated.version,
+      add_meaning:{ru:"садиться в транспорт",example:"We board the train."}});
+    const path="/notes/"+n.id+"/cards";
+    const list=(await api.request(localOwner,path,isCardPage)).items;
+    assert.deepEqual(list.map(c=>c.template_ord),[1,3,3,3]);
+    const view=(i:number)=>api.request(localOwner,"/cards/"+list[i].id+"/presentation",isPresentation);
+    const front=await view(0);
+    assert.ok(front.front.blocks.some(b=>b.role==="context"));
+    assert.match(JSON.stringify(front.back),/правление/);
+    assert.equal((await view(1)).typing?.hints,true);
+    const r=await write(api,"PATCH","/decks/"+parent.id,isDeck,{expected_version:parent.version,typing_hints:false});
+    assert.equal((await view(1)).typing?.hints,false);
+    await write(api,"PATCH","/decks/"+d.id,isDeck,{expected_version:d.version,typing_hints:true});
+    assert.equal((await view(1)).typing?.hints,true);
+    const profile=await api.request(localOwner,"/me",isProfile);
+    await write(api,"PATCH","/me",isProfile,{expected_version:profile.version,typing_hints:false});
+    assert.ok(r);assert.equal((await view(2)).typing?.hints,false);
+    const target=await view(2);assert.equal(target.typing?.answer,"board");
+    assert.doesNotMatch(JSON.stringify(target.front),/board/i);assert.match(JSON.stringify(target.front),/совет/);
+    const rev=randomUUID();
+    await write(api,"POST","/reviews",isReceipt,{review_id:rev,card_id:target.card_id,expected_version:target.card_version,
+      expected_note_version:target.note_version,rating:4,typing:{answer:"board",give_up:false}},rev);
+    api=f.reopen();
+    assert.equal((await view(2)).automaticity,1);assert.equal((await view(0)).automaticity,0);
+    assert.equal((await view(1)).automaticity,0);assert.equal((await view(3)).automaticity,0);
+    await api.collection.undoReview({deck_id:d.id,include_children:true},rev);
+    assert.equal((await view(2)).automaticity,0);
+    const db=f.sql();
+    for(const ord of [0,2])db.prepare("INSERT INTO cards(note_id,ord,state,due,memory) VALUES(?,?,0,?,?)").run(n.id,ord,f.now().toISOString(),JSON.stringify(freshMemory(f.now())));
+    db.prepare("INSERT INTO decks(path,daily_new_limit) VALUES('Japanese',30)").run();
+    assert.equal((await api.request(localOwner,path,isCardPage)).items.length,4);
+    assert.equal((await queue(api,parent)).counters.new,4);
+    assert.equal((await api.collection.studyProgress({deck_id:d.id,include_children:true})).new.total,1);
+    const japanese=db.prepare("SELECT id FROM decks WHERE path='Japanese'").get()!;
+    await assert.rejects(api.request(localOwner,"/decks/"+japanese.id,isDeck));
+    assert.equal(db.prepare("SELECT count(*) n FROM cards").get()!.n,6);
   }finally{f.close();}
 });
