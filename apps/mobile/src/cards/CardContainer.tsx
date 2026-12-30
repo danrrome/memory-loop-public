@@ -11,6 +11,7 @@ import { Panel } from "../ui/Panel";
 import { RichContent } from "./RichContent";
 import { spacing, colors } from "../ui/theme";
 import type { CardSide } from "./types";
+import { cardTextPadding } from "./card-text-padding";
 export function CardContainer({
   side,
   fontSize = 18,
@@ -54,7 +55,7 @@ export function CardContainer({
           <View
             key={i}
             style={{
-              gap: 8,
+              gap: block.role === "pronunciation" ? 6 : 8,
               ...(["hint", "meaning", "translation", "usage", "notes"].includes(block.role)
                 ? {
                     backgroundColor: ['hint','meaning'].includes(block.role) ? '#1e3b2e' : '#29243e',
@@ -63,7 +64,7 @@ export function CardContainer({
                   }
                 : {}),
               ...(block.role==='context'?{borderLeftWidth:4,borderLeftColor:colors.accent,padding:12,backgroundColor:'#26263c'}:{}),
-              ...(['word','prompt','transcription','reading'].includes(block.role)?{paddingVertical:8}:{}),
+              ...cardTextPadding(side.blocks, i),
             }}
           >
             {['usage','notes','synonyms','source','kanji','related','pitch','frequency'].includes(block.role) && block.role in labels ? (
@@ -80,9 +81,10 @@ export function CardContainer({
                 fontSize={
                   ["prompt", "word"].includes(block.role)
                     ? fontSize + 14
-                    : fontSize
+                    : block.role === "pronunciation" ? 13 : fontSize
                 }
-                textStyle={['word','prompt'].includes(block.role)?{textAlign:'center',color:colors.accent,fontWeight:'600'}:['transcription','reading'].includes(block.role)?{textAlign:'center',color:'#a6d6a0'}:block.role==='translation'?{fontStyle:'italic'}:undefined}
+                textStyle={['word','prompt'].includes(block.role)?{textAlign:'center',color:colors.accent,fontWeight:'600'}:['transcription','reading'].includes(block.role)?{textAlign:'center',color:'#a6d6a0'}:block.role==='translation'?{fontStyle:'italic'}:
+                  block.role==='pronunciation'?{fontSize:13,lineHeight:20,fontWeight:'400',color:colors.muted,textAlign:'center'}:undefined}
               />
             </CardLanguage.Provider>
           </View>
