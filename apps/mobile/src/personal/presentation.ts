@@ -1,4 +1,5 @@
 import type { CardPresentation, AssetNode } from "../cards/types";
+import { markExample } from "./example-highlight";
 import { blankTarget, type Sense } from "./meanings";
 import { fieldsForMeaning, appendMeaningReadings } from "./pronunciation";
 import { answerLeaks } from "../../../../src/vocabulary-hint.mjs";
@@ -42,6 +43,10 @@ export function localPresentation(card: { id: string; version: number; ord: numb
   if (!isPresentation(result)) throw Error("INVALID_LOCAL_PRESENTATION");
   if (!meanings) return result;
   const context = result.back.blocks.find(b=>b.role==="context");
+  // Both visible sides share the same example. The typing question below
+  // still receives just the masked text, never the completed sentence.
+  const target = localTyping(f);
+  if (context) context.nodes = markExample(context.nodes, target.promptHtml, target.answer);
   if (result.template_key==="english_recognition") {
     if (context) result.front.blocks.push(context);
     if (meanings.units.length) {
@@ -54,7 +59,7 @@ export function localPresentation(card: { id: string; version: number; ord: numb
       appendMeaningReadings(result.back, note, meanings.units, playable);
     }
   } else if(result.template_key==="english_typing") {
-    const {answer,promptHtml}=localTyping(f);
+    const {answer,promptHtml}=target;
     const images=result.front.blocks.filter(b=>b.role==="image");
     // Some legacy manual notes had only an example. They must remain
     // editable without displaying the answer or interrupting the queue.
