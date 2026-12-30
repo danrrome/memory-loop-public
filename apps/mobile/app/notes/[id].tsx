@@ -1,3 +1,4 @@
+import { AddMeaning } from "../../src/notes/AddMeaning";
 import { isPersonal } from "../../src/personal/edition";
 import { useState } from "react";
 import { PersonalImagePanel } from "../../src/personal/PersonalImagePanel";
@@ -87,9 +88,11 @@ export default function NoteDetail() {
           <AppText variant="heading">
             {t("related_cards_dfab0a")} · {remote.cards.length}
           </AppText>
+          {isPersonal && note.note_type==="english_context" ? <AddMeaning note={note} afterSave={()=>void remote.refresh()}/> : null}
           {remote.cards.map((card) => (
             <Panel key={card.id}>
-              <AppText>{templateLabel(card.template_ord)}</AppText>
+              <AppText>{templateLabel(card.template_ord)}{card.automaticity!==undefined ? " · "+card.automaticity+"/10":""}</AppText>
+              {card.study_meaning ? <AppText muted>{card.study_meaning}</AppText> : null}
               <AppButton
                 secondary
                 label={

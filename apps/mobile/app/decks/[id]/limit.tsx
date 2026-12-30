@@ -1,3 +1,4 @@
+import { TypingHints } from "../../../src/product/TypingHints";
 import { useState } from "react";
 import { isPersonal } from "../../../src/personal/edition";
 import { DeckReviewFrequency } from "../../../src/product/DeckReviewFrequency";
@@ -17,6 +18,7 @@ import { Screen } from "../../../src/ui/Screen";
 import { AppText } from "../../../src/ui/AppText";
 import { AppButton } from "../../../src/ui/AppButton";
 function LimitEditor({ deck, reload }: { deck: Deck; reload: () => void }) {
+  const [hints,setHints]=useState<boolean | null>(deck.typing_hints ?? null);
   const [retention, setRetention] = useState<number | null>(deck.request_retention ?? null);
   const [value, setValue] = useState(String(deck.daily_new_limit)),
     mutation = useMutation(isDeck),
@@ -26,7 +28,7 @@ function LimitEditor({ deck, reload }: { deck: Deck; reload: () => void }) {
   async function save() {
     const result = await mutation.save("PATCH", deckUrl(deck.id), {
       expected_version: deck.version,
-      ...(isPersonal ? {request_retention:retention} : {}),
+      ...(isPersonal ? {request_retention:retention,typing_hints:hints} : {}),
       daily_new_limit: parseDailyLimit(value),
     });
     if (result) {
@@ -42,6 +44,7 @@ function LimitEditor({ deck, reload }: { deck: Deck; reload: () => void }) {
         onChange={setValue}
         disabled={mutation.locked}
       />
+      {isPersonal && <TypingHints value={hints} onChange={setHints} disabled={mutation.locked}/>}
       {isPersonal ? <DeckReviewFrequency value={retention} onChange={setRetention} disabled={mutation.locked}/> : null}
       {mutation.error ? (
         <AppText>{failureText(mutation.error, t, mutation.uncertain)}</AppText>

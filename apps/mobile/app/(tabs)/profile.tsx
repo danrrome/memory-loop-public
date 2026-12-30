@@ -55,7 +55,7 @@ export default function Profile() {
         </AppText>
         <AppText>
           {t("studying_79f6c7")}:{" "}
-          {profile.study_languages
+          {isPersonal ? t("english_392b97") : profile.study_languages
             .map((l) =>
               l === "en" ? t("english_392b97") : t("japanese_7607ea"),
             )

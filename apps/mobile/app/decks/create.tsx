@@ -1,4 +1,5 @@
 import { DailyLimitField } from "../../src/product/DailyLimitField";
+import { TypingHints } from "../../src/product/TypingHints";
 import { useState } from "react";
 import { isPersonal } from "../../src/personal/edition";
 import { DeckReviewFrequency } from "../../src/product/DeckReviewFrequency";
@@ -21,6 +22,7 @@ export default function CreateDeck() {
     router = useRouter(),
     t = useMessages(),
     mutation = useMutation(isDeck);
+  const [hints,setHints]=useState<boolean | null>(null);
   const [retention, setRetention] = useState<number | null>(null);
   const [name, setName] = useState(""),
     [parent, setParent] = useState(""),
@@ -37,7 +39,7 @@ export default function CreateDeck() {
     if (!mutation.uncertain && !valid) return;
     const result = await mutation.save("POST", "/decks", {
       path,
-      ...(isPersonal ? {request_retention:retention} : {}),
+      ...(isPersonal ? {request_retention:retention,typing_hints:hints} : {}),
       daily_new_limit: parseDailyLimit(limit),
     });
     if (result) {
@@ -66,6 +68,7 @@ export default function CreateDeck() {
         onChange={setLimit}
         disabled={mutation.locked}
       />
+      {isPersonal && <TypingHints value={hints} onChange={setHints} disabled={mutation.locked}/>}
       {isPersonal ? <DeckReviewFrequency value={retention} onChange={setRetention} disabled={mutation.locked}/> : null}
       {path ? <AppText muted>{path}</AppText> : null}
       {decks.error ? (

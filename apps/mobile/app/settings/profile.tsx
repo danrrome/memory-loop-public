@@ -1,3 +1,5 @@
+import { isPersonal } from "../../src/personal/edition";
+import { TypingHints } from "../../src/product/TypingHints";
 import { useState } from "react";
 import { useRouter } from "expo-router";
 import { useAuthSession } from "../../src/auth/AuthSessionProvider";
@@ -33,6 +35,7 @@ export default function EditProfile() {
     ),
     [zone, setZone] = useState(auth.profile!.study_time_zone);
   const [again,setAgain] = useState(String(auth.profile!.again_delay_minutes ?? 1));
+  const [hints,setHints]=useState<boolean | null>(auth.profile!.typing_hints ?? true);
   const [retention, setRetention] = useState(auth.profile!.request_retention ?? 0.9);
   const [reloadError, setReloadError] = useState(false),
     [reloading, setReloading] = useState(false);
@@ -51,6 +54,7 @@ export default function EditProfile() {
     setZone(p.study_time_zone);
     setAgain(String(p.again_delay_minutes ?? 1));
     setRetention(p.request_retention ?? 0.9);
+    setHints(p.typing_hints ?? true);
   }
   async function reload() {
     if (!auth.api || reloading || mutation.locked) return;
@@ -76,6 +80,7 @@ export default function EditProfile() {
       study_time_zone: zone.trim(),
       again_delay_minutes: Number(again),
       request_retention: retention,
+      ...(isPersonal ? {typing_hints:hints} : {}),
     });
     if (p) {
       auth.acceptProfile(p);
@@ -128,6 +133,7 @@ export default function EditProfile() {
         disabled={mutation.locked || reloading}
       />
       <AppText muted>{t('review_frequency_help')}</AppText>
+      {isPersonal && <TypingHints global value={hints} onChange={setHints} disabled={mutation.locked || reloading}/>}
       {reloadError ? (
         <AppText>{t("could_not_refresh_your_profile_d43bdb")}</AppText>
       ) : null}

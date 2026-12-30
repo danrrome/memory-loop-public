@@ -1,3 +1,4 @@
+import { isPersonal } from "../personal/edition";
 import { Choices } from "../ui/Choices";
 import { FormField } from "../ui/FormField";
 import { AppText } from "../ui/AppText";
@@ -25,7 +26,7 @@ export function StudyFields({
   const t = messages(language);
   return (
     <>
-      <Choices
+      {!isPersonal && <Choices
         multiple
         label={t("study_languages_9992fd")}
         selected={languages}
@@ -37,7 +38,7 @@ export function StudyFields({
           onLanguages(toggleLanguage(languages, v as StudyLanguage))
         }
         disabled={disabled}
-      />
+      />}
       {!languages.length ? (
         <AppText>{t("choose_at_least_one_language_0f964c")}</AppText>
       ) : null}

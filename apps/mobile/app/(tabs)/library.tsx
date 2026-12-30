@@ -84,8 +84,9 @@ export default function Library() {
         renderItem={({ item }) => (
           <Pressable testID={"browser-card-"+item.id} accessibilityRole="button" onPress={()=>router.push({pathname:'/notes/[id]',params:{id:item.note_id}})} style={({pressed})=>({paddingHorizontal:12,paddingVertical:13,minHeight:64,borderBottomWidth:1,borderBottomColor:colors.line,backgroundColor:item.inactive_reason?'#3a1627':pressed?colors.surfaceMuted:colors.surface,flexDirection:'row',alignItems:'center',gap:12})}>
             <View style={{flex:1,minWidth:0}}><AppText numberOfLines={1} style={{fontSize:17,fontWeight:'600'}}>{item.word}</AppText>
+            {item.study_meaning ? <AppText muted variant="caption" numberOfLines={2}>{item.study_meaning}</AppText> : null}
             <AppText muted numberOfLines={1} style={{fontSize:11,lineHeight:18}}>{decks.items.find(d=>d.id===item.deck_id)?.path.replaceAll('::',' › ')}</AppText>{item.inactive_reason?<AppText numberOfLines={2} style={{fontSize:11,lineHeight:15,color:colors.danger}}>{inactiveLabel(item.inactive_reason,t.language==='en')}</AppText>:null}</View>
-            <View style={{alignItems:'flex-end',gap:2}}><AppText style={{fontSize:11,color:colors.accent}}>{templateLabel(item.template_ord)}</AppText>
+            <View style={{alignItems:'flex-end',gap:2}}><AppText style={{fontSize:11,color:colors.accent}}>{templateLabel(item.template_ord)}{item.automaticity!==undefined?" · "+item.automaticity+"/10":""}</AppText>
             <AppText style={{fontSize:11,color:item.inactive_reason?colors.danger:item.state==='new'?colors.new:item.state==='review'?colors.review:colors.learn}}>{item.inactive_reason?t("inactive_card"):states[item.state]}</AppText></View>
           </Pressable>
         )}

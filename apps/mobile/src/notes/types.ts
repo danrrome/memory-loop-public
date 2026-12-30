@@ -5,6 +5,8 @@ export type CardSummary = {
   note_version: number;
   deck_id: string;
   template_ord: number;
+  automaticity?: number;
+  study_meaning?: string;
   state: "new" | "learning" | "review" | "relearning";
   due: string;
   word: string;
@@ -107,6 +109,7 @@ export function cardsPath(filter: BrowserFilter, cursor: string | null = null) {
   return "/cards?" + query;
 }
 export function templateLabel(ord: number) {
+  if(ord>=1000)return "TYPING";
   return (
     (
       {

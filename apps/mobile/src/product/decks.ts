@@ -11,6 +11,7 @@ export type Deck = {
   daily_new_limit: number;
   // Personal stores an explicit target only when the deck overrides the profile.
   request_retention?: number | null;
+  typing_hints?: boolean | null;
   counters: Counters;
 };
 export function isDeck(value: unknown): value is Deck {
@@ -25,6 +26,7 @@ export function isDeck(value: unknown): value is Deck {
     Number.isInteger(d.daily_new_limit) &&
     d.daily_new_limit >= 0 &&
     d.daily_new_limit <= 10000 &&
+    (d.typing_hints == null || typeof d.typing_hints === "boolean") &&
     (d.request_retention == null || validReviewRetention(d.request_retention)) &&
     !!d.counters &&
     ["new", "learn", "due"].every(

@@ -14,6 +14,7 @@ export type ProductProfile = {
   study_time_zone: string;
   again_delay_minutes?: number;
   request_retention?: number;
+  typing_hints?: boolean;
 };
 
 export class SessionBootstrapError extends Error {
@@ -46,6 +47,7 @@ export function isProfile(value: unknown): value is ProductProfile {
   if (!value || typeof value !== "object") return false;
   const item = value as Partial<ProductProfile>;
   return (
+    (item.typing_hints === undefined || typeof item.typing_hints === "boolean") &&
     (item.request_retention === undefined || validReviewRetention(item.request_retention)) &&
     (item.again_delay_minutes === undefined || (Number.isInteger(item.again_delay_minutes) && Number(item.again_delay_minutes)>=1 && Number(item.again_delay_minutes)<=1440)) &&
     typeof item.onboarding_completed === "boolean" &&
