@@ -1,4 +1,9 @@
 {
+  "deck_review_settings": "Limit and reviews",
+  "deck_review_default": "Use profile · {percent}",
+  "deck_review_help": "A custom target applies only to cards in this deck, even when studying a parent deck. Higher targets mean more frequent reviews. Existing due dates stay the same.",
+  "deck_review_current": "Review frequency · {value}",
+  "deck_review_reload": "Reload settings",
   "rollback_title": "Schedule rollback",
   "rollback_missed": "Days missed",
   "rollback_date": "Return to the tasks for {date}",
