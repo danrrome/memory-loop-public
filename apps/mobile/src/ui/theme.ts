@@ -2,6 +2,7 @@
 export const colors = {
   page: '#080916', surface: '#121029', surfaceMuted: '#191633',
   ink: '#f7f4ff', muted: '#aaa4b9', line: 'rgba(196,151,255,0.27)',
+  transcription: '#a6d6a0',
   accent: '#74b8ff', accentPressed: '#4b8fdc',
   new: '#74b8ff', learn: '#facc15', review: '#4ade80',
   successSurface: '#173b31', successInk: '#8be0a5', danger: '#fb7185',

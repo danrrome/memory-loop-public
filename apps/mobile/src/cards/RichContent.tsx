@@ -1,5 +1,5 @@
 import { CardLanguage } from "./LanguageContext";
-import { useJapaneseFont } from "../ui/AppFonts";
+import { useFontFamily, useJapaneseFont } from "../ui/AppFonts";
 import { hasRuby, RubyContent } from "./RubyContent";
 import { PrivateAudio } from "./PrivateAudio";
 import { PrivateImage } from "./PrivateImage";
@@ -33,7 +33,10 @@ export function textContent(nodes: RichNode[]): string {
     )
     .join("");
 }
-function Inline({ node }: { node: RichNode }) {
+function Inline({ node, exampleTarget }: { node: RichNode; exampleTarget?: boolean }) {
+  // Use the actual bold face for the answer fragments. The plain text
+  // between them and the IPA line continue to inherit their normal weight.
+  const boldFace = useFontFamily("700");
   if (node.type === "image" || node.type === "audio") return null;
   if (node.type === "text") return <>{node.text}</>;
   if (node.tag === "br") return <>{"\n"}</>;
@@ -47,7 +50,9 @@ function Inline({ node }: { node: RichNode }) {
           : node.tag === "s"
             ? { textDecorationLine: "line-through" }
             : node.tag === "mark"
-              ? { color: colors.learn }
+              ? exampleTarget
+                ? { color: colors.transcription, fontWeight: "700", fontFamily: boldFace }
+                : { color: colors.learn }
               : node.tag === "rt"
                 ? { fontSize: 12, color: colors.review }
                 : {};
@@ -68,7 +73,7 @@ function Inline({ node }: { node: RichNode }) {
       ]}
     >
       {node.children.map((n, i) => (
-        <Inline key={i} node={n} />
+        <Inline key={i} node={n} exampleTarget={exampleTarget} />
       ))}
     </Text>
   );
@@ -106,10 +111,12 @@ export function RichContent({
   nodes,
   fontSize = 18,
   textStyle,
+  exampleTarget,
 }: {
   nodes: RichNode[];
   fontSize?: number;
   textStyle?: TextStyle;
+  exampleTarget?: boolean;
 }) {
   const language = useContext(CardLanguage),
     japaneseFont = useJapaneseFont();
@@ -137,7 +144,7 @@ export function RichContent({
             }}
           >
             {copy.map((n, i) => (
-              <Inline key={i} node={n} />
+              <Inline key={i} node={n} exampleTarget={exampleTarget} />
             ))}
           </AppText>
         ),
@@ -183,6 +190,7 @@ export function RichContent({
             nodes={node.children}
             fontSize={["h3", "h4"].includes(node.tag) ? fontSize + 2 : fontSize}
             textStyle={textStyle}
+            exampleTarget={exampleTarget}
           />
         </View>,
       );

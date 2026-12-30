@@ -78,12 +78,13 @@ export function CardContainer({
             >
               <RichContent
                 nodes={block.nodes}
+                exampleTarget={noteType === "english_context" && block.role === "context"}
                 fontSize={
                   ["prompt", "word"].includes(block.role)
                     ? fontSize + 14
                     : block.role === "pronunciation" ? 13 : fontSize
                 }
-                textStyle={['word','prompt'].includes(block.role)?{textAlign:'center',color:colors.accent,fontWeight:'600'}:['transcription','reading'].includes(block.role)?{textAlign:'center',color:'#a6d6a0'}:block.role==='translation'?{fontStyle:'italic'}:
+                textStyle={['word','prompt'].includes(block.role)?{textAlign:'center',color:colors.accent,fontWeight:'600'}:['transcription','reading'].includes(block.role)?{textAlign:'center',color:colors.transcription}:block.role==='translation'?{fontStyle:'italic'}:
                   block.role==='pronunciation'?{fontSize:13,lineHeight:20,fontWeight:'400',color:colors.muted,textAlign:'center'}:undefined}
               />
             </CardLanguage.Provider>
