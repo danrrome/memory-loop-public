@@ -6,6 +6,16 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
+## Personal 0.6.20 · Simplified pronunciation playback
+
+Tap the headphones below a word to hear the recording. The triangle changes to a square during playback. Tap again to stop.
+
+Moved the transcription closer to the word and centred the small voice caption under the button. Removed the duplicate pronunciation heading. The controls still have accessible names for play, stop and retry.
+
+Review intervals and saved progress are unchanged. Install this update over your current Personal app and keep the same collection folder.
+
+The native and web audio players use the same headphone button. The media metadata still supplies the existing voice caption. This release does not include personal decks, recordings or a speech model.
+
 ## Personal 0.6.19 · Added pronunciation by meaning
 
 Recognition now groups meanings by pronunciation. Tap the word audio on the front. Turn the card over to hear a different reading beside its meaning. For example, “row” as a line or a rowing action uses /rəʊ/, while “row” as an argument uses /raʊ/.
