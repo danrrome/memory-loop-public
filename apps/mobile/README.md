@@ -6,6 +6,12 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
+## Personal 0.6.17 · Added review frequency settings for individual decks
+
+Open the menu beside a deck and choose **Limit and reviews**. Select **Use profile** to follow your general setting, or choose a fixed target from 85% to 95%. You can also choose a target when creating a deck.
+
+A card uses the setting of the deck it belongs to, including when you study a whole branch. An individual choice takes priority over the profile. Higher targets generally lead to more frequent reviews. The setting changes future grading decisions and leaves existing due dates and answer history intact.
+
 ## Personal 0.6.16 · Added schedule rollback for missed days
 
 Open **Profile → Schedule rollback** before starting a session. Personal shows the first missed date and the current and proposed counts for each deck group. Confirm once to resume from that day across all decks.
