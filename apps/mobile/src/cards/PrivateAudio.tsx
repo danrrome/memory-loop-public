@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, View } from "react-native";
+import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 import {
   setAudioModeAsync,
@@ -9,9 +9,7 @@ import {
 import { cardAudio } from "./audio-coordinator";
 import { usePrivateAsset } from "./usePrivateAsset";
 import type { AssetNode } from "./types";
-import { useMessages } from "../product/i18n";
-import { AppButton } from "../ui/AppButton";
-import { AppText } from "../ui/AppText";
+import { CardAudioButton } from "./CardAudioButton";
 export function PrivateAudio({
   asset,
 }: {
@@ -26,7 +24,6 @@ export function PrivateAudio({
     focused = useRef(false),
     background = useRef(false);
   const media = usePrivateAsset(asset),
-    t = useMessages(),
     [failed, setFailed] = useState(false);
   const stop = useCallback(() => {
     try {
@@ -92,36 +89,18 @@ export function PrivateAudio({
       cardAudio.stop(id);
     }
   }
-  const label =
-    asset.label === "sentence"
-      ? t("sentence_ac8e3c")
-      : t("pronunciation_1ab1a3");
   return (
-    <View style={{ gap: 8 }}>
-      <AppText muted variant="caption">
-        {label}
-        {asset.ai_generated ? t("ai_generated_voice_663352") : ""}
-      </AppText>
-      {failed || media.error ? (
-        <AppButton
-          secondary
-          label={t("retry_audio_8ed163")}
-          onPress={() => {
-            setFailed(false);
-            void media.retry();
-          }}
-        />
-      ) : (
-        <AppButton
-          secondary
-          label={
-            status.playing ? t("stop_audio_e25494") : t("play_audio_a23785")
-          }
-          loading={media.loading || (!!media.uri && !status.isLoaded)}
-          disabled={!media.uri || !status.isLoaded}
-          onPress={() => void toggle()}
-        />
-      )}
-    </View>
+    <CardAudioButton
+      playing={status.playing}
+      loading={media.loading || (!!media.uri && !status.isLoaded)}
+      disabled={!media.uri || !status.isLoaded}
+      failed={failed || media.error}
+      sentence={asset.label === "sentence"}
+      onToggle={() => void toggle()}
+      onRetry={() => {
+        setFailed(false);
+        void media.retry();
+      }}
+    />
   );
 }
