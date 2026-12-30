@@ -21,7 +21,7 @@ import { readStudyProgress, studyPriority } from "./study-progress";
 import { prepareStudyModes, selectSenses, appendSenses, readSenses, senseKey, usableExample, sameSense, initialKey, deckHintKey } from "./meanings";
 import { activeCard, activeEvent, activeDeck, isTyping, firstSenseOrd, reservedPath } from "./active-cards";
 import { markStudyStarted, planRollback, applyRollback, type RollbackState } from "./schedule-rollback";
-import { lastReviewId, rememberGrade, restoreGrade } from "./review-undo";
+import { lastReviewId, readUndoPoint, rememberGrade, restoreGrade } from "./review-undo";
 import { messages } from "../locales/messages";
 import { assertIllustration, type PersonalIllustration } from "./image-generation";
 import { imageMarkForCard, listImageReplacements, replacementKey, writeImageMark } from "./image-replacements";
@@ -350,6 +350,23 @@ export class LocalCollection {
       const q = await this.studyQueue(url, this.clock());
       if (!isQueue(q)) fail("INVALID_RESPONSE");
       if (q.card) await markStudyStarted(this.db, q.study_date);
+      // A reopened study screen has no in-memory history. Prepare one
+      // read-only preview while opening so a later undo needs no lookup.
+      if (q.undo_review_id) {
+        try {
+          const point = await readUndoPoint(this.db, q.undo_review_id);
+          if (point) {
+            const current = await this.card(String(point.card));
+            if (current.version === point.version && current.note_id === point.note &&
+                current.deck_id === point.deck && point.day === q.study_date) {
+              const before = { ...current, memory: point.memory, state: point.state,
+                due: point.due, version: point.version + 1 };
+              const undoPreview = await this.studyCard(before, await this.profile(), this.clock());
+              return { ...q, undoPreview };
+            }
+          }
+        } catch { /* An unavailable preview must not block study or the real undo. */ }
+      }
       return q;
     });
   }
@@ -483,9 +500,12 @@ export class LocalCollection {
   isCurrentStudyDay(queue: StudyQueue) {
     return queue.study_date === dateKey(this.clock(), queue.study_time_zone);
   }
+  private async studyCard(c: CardRow, p: ProductProfile, at: Date): Promise<StudyCard> {
+    const presentation = await this.presentation(c);
+    return { id: String(c.id), version: c.version, note_id: String(c.note_id), note_version: presentation.note_version, state: states[c.state], template_key: presentation.template_key, presentation, grade_options: reviewOptions({...JSON.parse(c.memory),automaticity:presentation.automaticity}, at, await this.schedulingProfile(p,c.deck_id)) };
+  }
   private async question(rows: AvailableCard[], p: ProductProfile, at: Date, reserved?: { deckId: number; slots: number }): Promise<StudyQueue> {
-    const c = await this.card(String(rows[0].id)), presentation = await this.presentation(c);
-    const card: StudyCard = { id: String(c.id), version: c.version, note_id: String(c.note_id), note_version: presentation.note_version, state: states[c.state], template_key: presentation.template_key, presentation, grade_options: reviewOptions({...JSON.parse(c.memory),automaticity:presentation.automaticity}, at, await this.schedulingProfile(p,c.deck_id)) };
+    const card = await this.studyCard(await this.card(String(rows[0].id)), p, at);
     return { review_continuation: true, card, server_time: at.toISOString(), study_date: dateKey(at, p.study_time_zone), study_time_zone: p.study_time_zone, counters: await this.counts(rows, p, at, reserved), empty_reason: null, next_due_at: null };
   }
   private async queue(url: URL, at: Date): Promise<StudyQueue> {

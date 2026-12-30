@@ -28,6 +28,14 @@ export async function lastReviewId(db: SqlDriver, scope: Scope, day: string): Pr
   return row?.id;
 }
 
+// Only pre-render a point that passed the same owner, deck, version and
+// date checks as the undo arrow. This function performs no writes.
+export async function readUndoPoint(db: SqlDriver, reviewId: string) {
+  const row = await db.getFirstAsync<{ value: string }>("SELECT value FROM metadata WHERE key=?", slot);
+  const point: UndoPoint | null = row && JSON.parse(row.value);
+  return point?.id === reviewId ? point : null;
+}
+
 // The caller holds the journal transaction. If any validation, write, card
 // rendering or publication fails, all the changes below roll back together.
 export async function restoreGrade(db: SqlDriver, scope: Scope, day: string, reviewId: string) {
