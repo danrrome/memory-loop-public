@@ -14,6 +14,7 @@ import { reverseClueLeaks, validateVocabularyHint } from "../../../../src/vocabu
 import { personalQuality } from "./ai-quality";
 import { createFields, editableKeys } from "../notes/draft";
 import { studyRendering } from "../study/card-edit";
+import { fieldsForMeaning } from "./pronunciation";
 import type { PersonalSuggestion } from "./ai-types";
 import { localStatistics } from "./statistics";
 import { readStudyProgress, studyPriority } from "./study-progress";
@@ -639,7 +640,8 @@ export class LocalCollection {
         if(row.ord<firstSenseOrd)return this.noteDto(n);
         const sense=(await readSenses(this.db,n.id))[row.ord-firstSenseOrd];
         if(!sense)fail("NOT_FOUND");
-        const data={...JSON.parse(n.fields),meaning_ru:sense.ru,meaning_en:sense.en,sentence:sense.example};
+        // The editor must show the same transcription as this particular answer.
+        const data=fieldsForMeaning(this.noteDto(n),sense);
         return this.noteDto({...n,fields:JSON.stringify(data)});
       }
       expected(n.version, method === "DELETE" ? Number(url.searchParams.get("expected_version")) : body.expected_version);
@@ -679,6 +681,14 @@ export class LocalCollection {
           const changes={...body.fields};
           const unit={...old,ru:plain(changes.meaning_ru??old.ru),en:plain(changes.meaning_en??old.en),example:plain(changes.sentence??old.example)};
           if(!unit.ru || reverseClueLeaks(n.word,unit.ru).length || !usableExample(unit.example,n.word))fail();
+          // A spelling shared by several senses must keep the primary
+          // transcription when the user edits an alternate reading.
+          if (unit.reading && changes.transcription !== undefined) {
+            const ipa = plain(changes.transcription).trim();
+            if (!ipa || ipa.length > 180) fail();
+            unit.reading = {...unit.reading, ipa};
+            delete changes.transcription;
+          }
           senses[index]=unit;
           await this.db.runAsync("UPDATE metadata SET value=? WHERE key=?",JSON.stringify(senses),senseKey(n.id));
           delete changes.meaning_ru;delete changes.meaning_en;delete changes.sentence;
