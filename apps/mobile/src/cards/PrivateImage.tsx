@@ -1,8 +1,9 @@
-import { useContext, useEffect, useState } from "react";
-import { Image, View, Pressable, Modal } from "react-native";
+import { useCallback, useContext, useEffect, useState } from "react";
+import { Image, View, Pressable, Modal, type ImageLoadEvent } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ImageReplacementAction, StudyImageCard } from "../personal/ImageReplacementAction";
 import type { AssetNode } from "./types";
+import { illustrationFrame, illustrationRatio } from "./illustration-layout";
 import { usePrivateAsset } from "./usePrivateAsset";
 import { AppButton } from "../ui/AppButton";
 import { AppText } from "../ui/AppText";
@@ -14,6 +15,16 @@ export function PrivateImage({ asset }: { asset: AssetNode }) {
     cardId = useContext(StudyImageCard),
     t = useMessages();
   useEffect(()=>{setFailed(false);setEnlarged(false);},[asset.asset_id]);
+  // Associate the measurement with this asset only. Recycled cards must
+  // never reuse the previous film frame's ratio for a square illustration.
+  const [measured, setMeasured] = useState<{ id: string; ratio: number } | null>(null);
+  const onLoad = useCallback((event: ImageLoadEvent) => {
+    const ratio = illustrationRatio(event);
+    setMeasured(old => old?.id === asset.asset_id && old.ratio === ratio ? old : { id: asset.asset_id, ratio });
+  }, [asset.asset_id]);
+  const frame = measured?.id === asset.asset_id
+    ? { ...illustrationFrame, aspectRatio: measured.ratio }
+    : illustrationFrame;
   return (
     <View style={{ gap: 8, minWidth: 0 }}>
       {media.uri && !failed ? (
@@ -22,12 +33,10 @@ export function PrivateImage({ asset }: { asset: AssetNode }) {
           source={{ uri: media.uri }}
           resizeMode="contain"
           onError={() => setFailed(true)}
-          style={{
-            width: "100%",
-            aspectRatio: 1.5,
-            maxHeight: 320,
-            borderRadius: 12,
-          }}
+          key={asset.asset_id}
+          testID="card-illustration"
+          onLoad={onLoad}
+          style={frame}
         /></Pressable>
       ) : null}
       <Modal visible={enlarged && !!media.uri} transparent onRequestClose={()=>setEnlarged(false)}>
@@ -48,10 +57,9 @@ export function PrivateImage({ asset }: { asset: AssetNode }) {
           }}
         />
       ) : null}
-      {/* A Personal study card already reserves its illustration area. A
-          short document read must not flash text or shift the content. */}
+      {/* Keep the measured frame when the same asset is reopened. */}
       {media.loading && cardId ? (
-        <View style={{ width: "100%", aspectRatio: 1.5, maxHeight: 320 }} />
+        <View style={frame} />
       ) : media.loading ? (
         <AppText muted>{t("loading_image_a3a592")}</AppText>
       ) : null}
