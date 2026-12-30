@@ -18,7 +18,7 @@ import { isReceipt, type ReviewBody } from "../src/study/review-action";
 import { isProfile } from "../src/auth/session-api";
 import { isPresentation } from "../src/cards/validate";
 import type { SqlDriver, SqlValue } from "../src/cache/store";
-import { dateKey, nextDay, schedule, freshMemory } from "../src/personal/scheduler";
+import { dateKey, nextDay, ratings, schedule, freshMemory } from "../src/personal/scheduler";
 import { localPresentation } from "../src/personal/presentation";
 import { preparePersonalSuggestion } from "../src/personal/ai-assistant";
 import { syntheticPersonalProvider } from "./fixtures/personal-ai-provider";
@@ -1049,4 +1049,54 @@ test("Personal reviewed illustration attachment is durable/idempotent and preser
     assert.doesNotMatch(JSON.stringify(sql.prepare("SELECT * FROM media").all()),/apiKey|Authorization|sk-test/);
     const reopened=f.reopen();assert.equal((await reopened.request(localOwner,`/notes/${n.id}`,isNote)).fields.image,replacement.fields.image);
   } finally {f.close();}
+});
+
+test("a Personal deck target takes priority in a parent session, for displayed and saved intervals", async()=>{
+  const f=fixture(), api=f.open();
+  try {
+    const profile=await api.request(localOwner,"/me",isProfile);
+    const saved=await write(api,"PATCH","/me",isProfile,{expected_version:profile.version,request_retention:0.925});
+    const root=await deck(api), sub=await write(api,"POST","/decks",isDeck,{
+      path:"English::Reading",daily_new_limit:15,request_retention:0.95});
+    await note(api,sub);
+    const q=await queue(api,root);
+    const row=f.sql().prepare("SELECT memory FROM cards WHERE id=?").get(q.card!.id)!;
+    const mem=JSON.parse(String(row.memory));
+    const custom={...saved,request_retention:0.95};
+    assert.deepEqual(q.card!.grade_options,ratings(mem,f.now(),custom));
+    const action=body(q);
+    const receipt=await write(api,"POST","/reviews",isReceipt,action,action.review_id);
+    assert.equal(receipt.due,schedule(mem,4,f.now(),custom).due);
+    assert.deepEqual(JSON.parse(String(f.sql().prepare("SELECT memory FROM cards WHERE id=?").get(q.card!.id)!.memory)),
+      schedule(mem,4,f.now(),custom));
+    assert.equal((await api.request(localOwner,"/me",isProfile)).request_retention,0.925);
+    assert.equal((await api.request(localOwner,"/decks/"+root.id,isDeck)).request_retention,null);
+    assert.equal((await f.reopen().request(localOwner,"/decks/"+sub.id,isDeck)).request_retention,0.95);
+  }finally{f.close();}
+});
+
+test("deck frequency follows stable IDs, validates inputs, and resets to the live profile", async()=>{
+  const f=fixture(),api=f.open();
+  try{
+    const parent=await deck(api),d=await deck(api,"English::Reading",15);
+    const other=await deck(api,"English::Other",10);
+    await note(api,d);
+    const old=()=>f.sql().prepare("SELECT * FROM cards ORDER BY id").all(), snapshot=old();
+    for(const v of [0,1,"0.95",0.911,false])await assert.rejects(
+      write(api,"PATCH","/decks/"+d.id,isDeck,{expected_version:d.version,request_retention:v}));
+    const x=await write(api,"PATCH","/decks/"+d.id,isDeck,{expected_version:d.version,request_retention:0.95});
+    await assert.rejects(write(api,"PATCH","/decks/"+d.id,isDeck,{expected_version:d.version,request_retention:null}));
+    const y=await write(api,"PATCH","/decks/"+d.id,isDeck,{expected_version:x.version,path:"English::Texts"});
+    assert.equal(y.request_retention,0.95);
+    await write(api,"PATCH","/decks/"+parent.id,isDeck,{expected_version:parent.version,request_retention:0.875});
+    assert.equal((await api.request(localOwner,"/decks/"+other.id,isDeck)).request_retention,null);
+    assert.deepEqual(old(),snapshot);
+    const z=await write(api,"PATCH","/decks/"+d.id,isDeck,{expected_version:y.version,request_retention:null});
+    assert.equal(z.daily_new_limit,15);assert.equal(z.request_retention,null);
+    const profile=await api.request(localOwner,"/me",isProfile);
+    const updated=await write(api,"PATCH","/me",isProfile,{expected_version:profile.version,request_retention:0.85});
+    const q=await queue(api,parent);
+    assert.deepEqual(q.card!.grade_options,ratings(freshMemory(f.now()),f.now(),updated));
+    assert.deepEqual(old(),snapshot);
+  }finally{f.close();}
 });
