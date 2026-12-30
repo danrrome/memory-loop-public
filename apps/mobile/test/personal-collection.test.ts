@@ -666,6 +666,8 @@ test("undo during a delayed write targets the pending answer and survives a doub
     const id=c.snapshot().pending!.body.review_id;
     await c.undoLast(id);await c.undoLast(id);
     assert.ok(c.snapshot().undoing);
+    assert.equal(c.snapshot().queue?.card?.id,firstCard);
+    assert.equal(c.snapshot().status,"back");
     c.reveal();await c.grade(1);c.beginEdit();
     assert.ok(!c.snapshot().editing);
     assert.equal((await store.read(localOwner))?.body.review_id,id);
@@ -724,7 +726,11 @@ test("undo on completion survives reopen, frees the new slot and rejects an old 
     assert.equal(c.snapshot().undoReviewId,action.review_id);
     assert.equal((await api.collection.studyProgress(scope)).new.done,1);
     await assert.rejects(api.collection.undoReview({...scope,include_children:false},action.review_id),/CONFLICT/);
-    await c.undoLast(action.review_id);
+    const undo = c.undoLast(action.review_id);
+    assert.equal(c.snapshot().queue?.card?.id,q.card!.id);
+    assert.equal(c.snapshot().status,"back");
+    assert.equal(c.snapshot().undoPreview,true);
+    await undo;
     assert.equal(c.snapshot().queue?.card?.id,q.card!.id);
     assert.equal(c.snapshot().queue?.counters.new,1);
     assert.equal(c.snapshot().answered,0);
@@ -756,6 +762,38 @@ test("undo rejects earlier grades, stale versions and other days without deletin
   }finally{f.close();}
 });
 
+test("undo shows the previous card before storage responds and serializes one correction",async()=>{
+  for(const ord of [1,3]) {
+    const f=fixture(),api=f.open();
+    try {
+      const {controller:c,firstCard}=await studyPair(api,f.sql(),ord);
+      await c.start();await api.collection.open();
+      const answer=c.snapshot().queue!.card!.presentation.typing?.answer;
+      if(ord===3) await c.gradeTyping("",true);
+      else { c.reveal();await c.grade(4); }
+      const original=api.undoReview.bind(api);
+      let resume!:()=>void;
+      const gate=new Promise<void>(done=>{resume=done;});
+      api.undoReview=async(...params)=>{await gate;return original(...params);};
+      const undo=c.undoLast(c.snapshot().undoReviewId!);
+      assert.ok(c.snapshot().undoPreview);
+      assert.equal(c.snapshot().queue?.card?.id,firstCard);
+      assert.equal(c.snapshot().status,ord===3?"front":"back");
+      assert.equal(c.snapshot().revealedAnswer,null);
+      if(ord===3) await c.gradeTyping(answer!,false);
+      else await c.grade(3);
+      await c.grade(1);
+      assert.equal(c.snapshot().correctionQueued,true);
+      assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,1);
+      resume();await undo;
+      assert.equal(c.snapshot().answered,1);
+      assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,1);
+      assert.equal(f.sql().prepare("SELECT rating FROM events").get()!.rating,ord===3?4:3);
+      c.stop();await api.collection.open();
+    }finally{f.close();}
+  }
+});
+
 test("undo failure rolls back the card and event together and a retry retains the same target",async()=>{
   const f=fixture(),api=f.open();
   try {
@@ -765,8 +803,11 @@ test("undo failure rolls back the card and event together and a retry retains th
     const snapshot=()=>f.sql().prepare("SELECT * FROM cards WHERE id=?").get(firstCard);
     const graded=snapshot();
     f.sql().exec("CREATE TRIGGER reject_undo BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT,'synthetic rollback'); END;");
-    await c.undoLast(id);
+    const failing=c.undoLast(id);
+    await c.grade(3);
+    await failing;
     assert.equal(c.snapshot().status,"undo-error");
+    assert.equal(c.snapshot().correctionQueued,false);
     assert.deepEqual(snapshot(),graded);
     assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,1);
     f.sql().exec("DROP TRIGGER reject_undo");

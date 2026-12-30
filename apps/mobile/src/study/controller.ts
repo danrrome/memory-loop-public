@@ -38,6 +38,8 @@ export type StudyState = {
   editing?: boolean;
   undoReviewId?: string;
   undoing?: boolean;
+  undoPreview?: boolean;
+  correctionQueued?: boolean;
   queue: StudyQueue | null;
   // At most one extra front is mounted. It is never a submitted answer.
   prepared?: StudyQueue | null;
@@ -47,7 +49,7 @@ export type StudyState = {
   revealedAnswer: CardPresentation | null;
 };
 type StudyClient = AuthenticatedClient & {
-  startStudy?(owner: string, scope: StudyScope): Promise<StudyQueue>;
+  startStudy?(owner: string, scope: StudyScope): Promise<StudyQueue & { undoPreview?: StudyCard }>;
   undoReview?(owner: string, scope: StudyScope, reviewId: string): Promise<StudyQueue>;
   prepareNext?(owner: string, scope: StudyScope, current: StudyCard): Promise<StudyQueue | null>;
   isCurrentStudyDay?(queue: StudyQueue): boolean;
@@ -68,6 +70,10 @@ export class StudyController {
   private sending = false;
   // The old question stays available until its immutable receipt is verified.
   private origin: StudyQueue | null = null;
+  // Keep one display-only snapshot. A queued correction is bound to the
+  // exact card and cannot reach the store until the undo has committed.
+  private lastFrame?: { id: string; queue: StudyQueue };
+  private correction?: { rating: Grade; typing?: ReviewBody["typing"]; card: StudyCard };
   private seen = new Set<string>();
   constructor(
     private owner: string,
@@ -154,13 +160,20 @@ export class StudyController {
     this.publish({ status: "loading", queue: keep ? this.state.queue : null, prepared: null, error: null,
       revealedAnswer: keep ? this.state.revealedAnswer : null });
     try {
-      const q = this.api.startStudy
+      const q: StudyQueue & { undoPreview?: StudyCard } = this.api.startStudy
         ? await this.api.startStudy(this.owner, this.scope)
         : await this.api.request(this.owner, studyPath(this.scope), isQueue);
       if (this.active && revision === this.revision) {
         recordPersonalTiming("study_next", performance.now() - started);
-        if (this.api.undoReview) this.publish({ undoReviewId: q.undo_review_id });
-        this.show(q);
+        const { undoPreview, ...queue } = q;
+        if (this.api.undoReview) {
+          this.lastFrame = q.undo_review_id && undoPreview ? {
+            id: q.undo_review_id,
+            queue: { ...queue, card: undoPreview, empty_reason: null, next_due_at: null },
+          } : undefined;
+          this.publish({ undoReviewId: q.undo_review_id });
+        }
+        this.show(queue);
       }
     } catch (e) {
       if (this.active && revision === this.revision)
@@ -194,6 +207,15 @@ export class StudyController {
       this.publish({ editing: false, queue: null, prepared: null, revealedAnswer: null, status: "conflict" });
       return;
     }
+    // If the solution was edited, keep that edit in the fast undo view
+    // without replacing the pre-grade score or due date.
+    const cached = this.lastFrame?.queue.card;
+    if (cached && this.lastFrame && cached.id === card.id) {
+      this.lastFrame.queue = { ...this.lastFrame.queue, card: { ...cached,
+        note_version: updated.note_version,
+        presentation: { ...updated, card_version: cached.version, automaticity: cached.presentation.automaticity },
+      } };
+    }
     // Preserve the current side, intervals and counts. Only the note version
     // used by the next review and the displayed content need to change.
     this.publish({
@@ -209,6 +231,20 @@ export class StudyController {
   async gradeTyping(answer: string, giveUp: boolean) {
     return this.submit(giveUp ? 1 : 4, {answer,give_up:giveUp});
   }
+  private frameFor(id: string, original: StudyQueue) {
+    const card = original.card!;
+    // A grade and its undo each advance the card revision. This predicted
+    // revision keeps the text input mounted, but is never sent as authority.
+    const version = card.version + 2;
+    return { id, queue: { ...original, card: { ...card, version,
+      presentation: { ...card.presentation, card_version: version } } } };
+  }
+  private previewUndo(id: string) {
+    const frame = this.lastFrame;
+    if (frame?.id !== id || !frame.queue.card || this.api.isCurrentStudyDay?.(frame.queue) === false) return {};
+    return { queue: frame.queue, status: frame.queue.card.template_key === "english_typing"
+      ? "front" as const : "back" as const, revealedAnswer: null, undoPreview: true };
+  }
   // Bind a tap to the answer that was visible to the user. A delayed tap
   // from an old screen must not undo a more recent answer.
   async undoLast(reviewId: string) {
@@ -217,7 +253,9 @@ export class StudyController {
       if (this.origin && this.sending && this.state.pending.body.review_id === reviewId) {
         // A prepared card can already be visible during the preceding write.
         // Wait for its receipt without removing the protected pending action.
-        this.publish({ undoing: true });
+        ++this.revision;
+        this.lastFrame = this.frameFor(reviewId, this.origin);
+        this.publish({ undoing: true, ...this.previewUndo(reviewId), prepared: null });
       }
       return;
     }
@@ -228,28 +266,54 @@ export class StudyController {
   private async restoreAnswer(reviewId: string) {
     if (!this.api.undoReview) return;
     ++this.revision;
-    this.publish({ undoing: true, pending: null, undoReviewId: reviewId, prepared: null, error: null });
+    this.publish({ undoing: true, pending: null, undoReviewId: reviewId, prepared: null,
+      error: null, ...this.previewUndo(reviewId) });
     try {
       const queue = await this.api.undoReview(this.owner, this.scope, reviewId);
       if (!isQueue(queue) || !queue.card) throw new ProductApiFailure("INVALID_RESPONSE", true);
+      const queued = this.correction;
+      this.correction = undefined;
+      this.lastFrame = undefined;
       const counted = this.seen.delete(reviewId);
       // Return directly to grading on a normal card. A typing card needs
       // an empty input, including after giving up or a correct submission.
       this.publish({ queue, status: queue.card.template_key === "english_typing" ? "front" : "back",
         answered: counted ? Math.max(0, this.state.answered - 1) : this.state.answered,
-        revealedAnswer: null, undoing: false, undoReviewId: undefined, error: null });
+        revealedAnswer: null, undoing: false, undoPreview: false, correctionQueued: false,
+        undoReviewId: undefined, error: null });
+      if (queued && this.active) {
+        const expected = queued.card;
+        const current = queue.card;
+        if (current.id !== expected.id || current.version !== expected.version ||
+            current.note_id !== expected.note_id || current.note_version !== expected.note_version ||
+            current.template_key !== expected.template_key || this.api.isCurrentStudyDay?.(queue) === false) {
+          this.publish({ status: "conflict", queue: null, error: "STALE_VERSION" });
+          return;
+        }
+        return this.submit(queued.rating, queued.typing);
+      }
       this.prepare(queue);
     } catch (e) {
       const stale = e instanceof ProductApiFailure && !e.uncertain &&
         ["CONFLICT","STALE_VERSION","NOT_FOUND"].includes(e.code);
       // A failed folder confirmation is ambiguous. Block further answers
       // until the exact same operation has been checked or retried.
-      this.publish({ status: stale ? "conflict" : "undo-error", undoing: false,
+      this.correction = undefined;
+      this.lastFrame = undefined;
+      this.publish({ status: stale ? "conflict" : "undo-error", undoing: false, undoPreview: false, correctionQueued: false,
         undoReviewId: stale ? undefined : reviewId, queue: null, revealedAnswer: null,
         error: stale ? "UNDO_STALE" : "UNDO_UNCONFIRMED" });
     }
   }
   private async submit(rating: Grade, typing?: ReviewBody['typing']) {
+    if (this.active && this.state.undoing && this.state.undoPreview && !this.correction &&
+        !this.state.pending && this.state.queue?.card && !this.sending &&
+        this.state.status === (typing ? "front" : "back") &&
+        (this.state.queue.card.template_key === "english_typing") === !!typing) {
+      this.correction = { rating, typing, card: this.state.queue.card };
+      this.publish({ correctionQueued: true });
+      return;
+    }
     if (
       this.state.undoing ||
       this.state.editing ||
@@ -295,6 +359,9 @@ export class StudyController {
     }
     await this.store.clear(this.owner, pending.body.review_id);
     if (saveStarted !== undefined) recordPersonalTiming("study_save", performance.now() - saveStarted);
+    if (this.api.undoReview && this.origin?.card && this.origin.card.id === receipt.card_id) {
+      this.lastFrame = this.frameFor(receipt.review_id, this.origin);
+    }
     const advanced = this.origin && this.state.queue && this.origin !== this.state.queue;
     this.origin = null;
     this.sending = false;
@@ -396,7 +463,7 @@ export class StudyController {
         // No speculative question can be graded after a failed save.
         // Restore the exact old card before handling retry or conflict.
         this.revision++;
-        this.publish({ queue: this.origin, status: "saving", undoing: false, prepared: null, revealedAnswer: null });
+        this.publish({ queue: this.origin, status: "saving", undoing: false, undoPreview: false, correctionQueued: false, prepared: null, revealedAnswer: null });
         this.origin = null;
       }
       if (
