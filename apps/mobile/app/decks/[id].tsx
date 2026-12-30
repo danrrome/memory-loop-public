@@ -1,3 +1,5 @@
+import { isPersonal } from "../../src/personal/edition";
+import { useFrequencyLabel } from "../../src/product/DeckReviewFrequency";
 import { StudyCounters } from "../../src/product/StudyCounters";
 import { useState } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -11,7 +13,8 @@ import { Panel } from "../../src/ui/Panel";
 export default function DeckDetail() {
   const { id } = useLocalSearchParams<{ id: string }>(),
     router = useRouter(),
-    t = useMessages();
+    t = useMessages(),
+    frequency = useFrequencyLabel();
   const [children, setChildren] = useState(true),
     remote = useDeckDetail(id, children),
     deck = remote.deck;
@@ -32,6 +35,7 @@ export default function DeckDetail() {
           <AppText muted>
             {t("new_per_day_3439d2")}: {deck.daily_new_limit}
           </AppText>
+          {isPersonal ? <AppText muted>{t("deck_review_current", {value:frequency(deck.request_retention)})}</AppText> : null}
         </Panel>
       ) : null}
       <AppText muted variant="caption">
@@ -57,7 +61,7 @@ export default function DeckDetail() {
       {deck ? (
         <AppButton
           secondary
-          label={t("daily_limit_156317")}
+          label={t(isPersonal ? "deck_review_settings" : "daily_limit_156317")}
           onPress={() =>
             router.push({ pathname: "/decks/[id]/limit", params: { id } })
           }

@@ -1,5 +1,7 @@
 import { DailyLimitField } from "../../src/product/DailyLimitField";
 import { useState } from "react";
+import { isPersonal } from "../../src/personal/edition";
+import { DeckReviewFrequency } from "../../src/product/DeckReviewFrequency";
 import { useRouter } from "expo-router";
 import { useDecks } from "../../src/product/DecksProvider";
 import {
@@ -19,6 +21,7 @@ export default function CreateDeck() {
     router = useRouter(),
     t = useMessages(),
     mutation = useMutation(isDeck);
+  const [retention, setRetention] = useState<number | null>(null);
   const [name, setName] = useState(""),
     [parent, setParent] = useState(""),
     [limit, setLimit] = useState("10");
@@ -34,6 +37,7 @@ export default function CreateDeck() {
     if (!mutation.uncertain && !valid) return;
     const result = await mutation.save("POST", "/decks", {
       path,
+      ...(isPersonal ? {request_retention:retention} : {}),
       daily_new_limit: parseDailyLimit(limit),
     });
     if (result) {
@@ -62,6 +66,7 @@ export default function CreateDeck() {
         onChange={setLimit}
         disabled={mutation.locked}
       />
+      {isPersonal ? <DeckReviewFrequency value={retention} onChange={setRetention} disabled={mutation.locked}/> : null}
       {path ? <AppText muted>{path}</AppText> : null}
       {decks.error ? (
         <AppButton

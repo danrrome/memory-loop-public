@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { isPersonal } from "../../../src/personal/edition";
+import { DeckReviewFrequency } from "../../../src/product/DeckReviewFrequency";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useDeckDetail } from "../../../src/product/useDeckDetail";
 import { useDecks } from "../../../src/product/DecksProvider";
@@ -15,6 +17,7 @@ import { Screen } from "../../../src/ui/Screen";
 import { AppText } from "../../../src/ui/AppText";
 import { AppButton } from "../../../src/ui/AppButton";
 function LimitEditor({ deck, reload }: { deck: Deck; reload: () => void }) {
+  const [retention, setRetention] = useState<number | null>(deck.request_retention ?? null);
   const [value, setValue] = useState(String(deck.daily_new_limit)),
     mutation = useMutation(isDeck),
     decks = useDecks(),
@@ -23,6 +26,7 @@ function LimitEditor({ deck, reload }: { deck: Deck; reload: () => void }) {
   async function save() {
     const result = await mutation.save("PATCH", deckUrl(deck.id), {
       expected_version: deck.version,
+      ...(isPersonal ? {request_retention:retention} : {}),
       daily_new_limit: parseDailyLimit(value),
     });
     if (result) {
@@ -38,6 +42,7 @@ function LimitEditor({ deck, reload }: { deck: Deck; reload: () => void }) {
         onChange={setValue}
         disabled={mutation.locked}
       />
+      {isPersonal ? <DeckReviewFrequency value={retention} onChange={setRetention} disabled={mutation.locked}/> : null}
       {mutation.error ? (
         <AppText>{failureText(mutation.error, t, mutation.uncertain)}</AppText>
       ) : null}
@@ -50,7 +55,7 @@ function LimitEditor({ deck, reload }: { deck: Deck; reload: () => void }) {
       />
       <AppButton
         secondary
-        label={t("reload_saved_limit_8be09b")}
+        label={t(isPersonal ? "deck_review_reload" : "reload_saved_limit_8be09b")}
         disabled={mutation.busy || mutation.uncertain}
         onPress={reload}
       />
@@ -70,7 +75,7 @@ export default function DailyLimit() {
     remote = useDeckDetail(id, false),
     t = useMessages();
   return (
-    <Screen title={t("daily_limit_156317")} bottomInset>
+    <Screen title={t(isPersonal ? "deck_review_settings" : "daily_limit_156317")} bottomInset>
       {remote.deck ? (
         <LimitEditor
           key={remote.deck.version}
