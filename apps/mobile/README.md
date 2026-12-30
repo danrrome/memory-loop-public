@@ -6,6 +6,16 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
+## Personal 0.6.19 · Added pronunciation by meaning
+
+Recognition now groups meanings by pronunciation. Tap the word audio on the front. Turn the card over to hear a different reading beside its meaning. For example, “row” as a line or a rowing action uses /rəʊ/, while “row” as an argument uses /raʊ/.
+
+Typing keeps the sound and transcription hidden until the answer. The answer and the study editor select the reading for that meaning. Notes without alternate readings keep using their original recording.
+
+The update reads pronunciation data stored in your collection. It includes no voice model or private recordings and does not generate speech automatically. Install it over your existing Personal app and keep the same folder.
+
+An alternate entry in a stored sense can include a reading with a matching headword, International Phonetic Alphabet (IPA) transcription and local audio asset ID. The attachment must belong to that note. Senses with the same pronunciation can reuse the main recording. Playback is manual. The app never needs a cloud speech provider to play a stored clip.
+
 ## Personal 0.6.18 · Added meaning-specific typing and adjustable hints
 
 Personal now uses two study modes. Recognition shows the word, example and available media, with selected meanings on the back. Typing asks for the full headword or phrase from a Russian meaning and a sentence gap. Each additional meaning you add gets its own review history. Use **Add meaning** on the note to include a distinct sense with its own example.
