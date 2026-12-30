@@ -1,3 +1,4 @@
+import { activeCard } from "./active-cards";
 import type { SqlDriver } from "../cache/store";
 import { plain } from "./presentation";
 
@@ -31,7 +32,7 @@ export async function imageMarkForCard(db: SqlDriver, cardId: string, assetId: s
     FROM cards c JOIN notes n ON n.id=c.note_id JOIN decks d ON d.id=n.deck_id
     JOIN media m ON m.id=? AND m.mime LIKE 'image/%'
     LEFT JOIN metadata r ON r.key=?||n.id
-    WHERE c.id=? AND ${eligible}`, assetId, prefix, cardId);
+    WHERE c.id=? AND ${activeCard} AND ${eligible}`, assetId, prefix, cardId);
   return row ? { noteId: String(row.id), assetId, marked: !!row.marked } : null;
 }
 

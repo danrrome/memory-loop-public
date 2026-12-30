@@ -1,3 +1,4 @@
+import { activeCard } from "./active-cards";
 import { ProductApiFailure } from "../api/authenticated-client";
 import type { SqlDriver, SqlValue } from "../cache/store";
 import type { ReviewReceipt } from "../study/review-action";
@@ -23,7 +24,7 @@ export async function lastReviewId(db: SqlDriver, scope: Scope, day: string): Pr
     JOIN cards c ON c.id=e.card_id AND c.note_id=e.note_id
     JOIN notes n ON n.id=c.note_id AND n.deck_id=e.deck_id
     WHERE m.key=? AND e.day=? AND c.version=json_extract(m.value,'$.version')
-      AND ${scope.clause}`, slot, day, ...scope.values);
+      AND ${activeCard} AND ${scope.clause}`, slot, day, ...scope.values);
   return row?.id;
 }
 
@@ -40,7 +41,7 @@ export async function restoreGrade(db: SqlDriver, scope: Scope, day: string, rev
     SELECT c.version,c.state,c.due,c.memory,r.value AS receipt,e.detail,e.state_before
     FROM cards c JOIN notes n ON n.id=c.note_id JOIN receipts r ON r.key=?
     LEFT JOIN events e ON e.id=r.key AND e.card_id=c.id AND e.note_id=n.id AND e.deck_id=n.deck_id AND e.day=?
-    WHERE c.id=? AND c.note_id=? AND n.deck_id=? AND ${scope.clause}`,
+    WHERE c.id=? AND c.note_id=? AND n.deck_id=? AND ${activeCard} AND ${scope.clause}`,
     reviewId, day, point.card, point.note, point.deck, ...scope.values);
   if (!row) throw new ProductApiFailure("CONFLICT");
   const receipt = JSON.parse(row.receipt) as { data?: ReviewReceipt; undone?: boolean };

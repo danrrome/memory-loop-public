@@ -7,7 +7,8 @@ import { validReviewRetention } from "../product/preferences";
 import { isQueue, studyPath, type StudyQueue, type StudyCard, type StudyScope } from "../study/types";
 import type { ReviewBody, ReviewReceipt } from "../study/review-action";
 import type { PortablePresentationAsset } from "../../../../src/product/presentation-core.mjs";
-import { dateKey, freshMemory, nextDay, ratings, schedule, type Memory } from "./scheduler";
+import { reviewOptions, reviewPlan } from "./automaticity";
+import { dateKey, freshMemory, nextDay, type Memory } from "./scheduler";
 import { localPresentation, localTyping, normalizeAnswer, plain } from "./presentation";
 import { reverseClueLeaks, validateVocabularyHint } from "../../../../src/vocabulary-hint.mjs";
 import { personalQuality } from "./ai-quality";
@@ -16,6 +17,8 @@ import { studyRendering } from "../study/card-edit";
 import type { PersonalSuggestion } from "./ai-types";
 import { localStatistics } from "./statistics";
 import { readStudyProgress, studyPriority } from "./study-progress";
+import { prepareStudyModes, selectSenses, appendSenses, readSenses, senseKey, usableExample, sameSense, initialKey, deckHintKey } from "./meanings";
+import { activeCard, activeEvent, activeDeck, isTyping, firstSenseOrd, reservedPath } from "./active-cards";
 import { markStudyStarted, planRollback, applyRollback, type RollbackState } from "./schedule-rollback";
 import { lastReviewId, rememberGrade, restoreGrade } from "./review-undo";
 import { messages } from "../locales/messages";
@@ -27,7 +30,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 export const localOwner = "memory-loop-personal";
 export const initialProfile: ProductProfile = {
   id: localOwner, version: 1, onboarding_completed: true, display_name: "Personal",
-  interface_language: "ru", translation_language: "ru", study_languages: ["en", "ja"],
+  interface_language: "ru", translation_language: "ru", study_languages: ["en"],
   study_time_zone: "Europe/London", again_delay_minutes: 10, request_retention: 0.9,
 };
 type DeckRow = { id: number; path: string; version: number; daily_new_limit: number };
@@ -90,6 +93,7 @@ export class LocalCollection {
   private async initialize() {
     if (this.initialized) return;
     await initializeLocalSchema(this.db);
+    await prepareStudyModes(this.db, this.clock(), await this.profile());
     this.initialized = true;
   }
   private async profile(): Promise<ProductProfile> {
@@ -246,18 +250,48 @@ export class LocalCollection {
     return next;
   }
   private async deck(deckId: string): Promise<DeckRow> {
-    const row = await this.db.getFirstAsync<DeckRow>("SELECT * FROM decks WHERE id=?", id(deckId));
+    const row = await this.db.getFirstAsync<DeckRow>("SELECT d.* FROM decks d WHERE d.id=? AND "+activeDeck, id(deckId));
     return row || fail("NOT_FOUND");
   }
   private async note(noteId: string): Promise<NoteRow> {
-    return await this.db.getFirstAsync<NoteRow>("SELECT * FROM notes WHERE id=?", id(noteId)) || fail("NOT_FOUND");
+    return await this.db.getFirstAsync<NoteRow>("SELECT * FROM notes WHERE id=? AND note_type='english_context'", id(noteId)) || fail("NOT_FOUND");
   }
   private noteDto(row: NoteRow): Note {
     const fields = JSON.parse(row.fields) as Record<string, string>;
     return { id: String(row.id), deck_id: String(row.deck_id), version: row.version, note_type: row.note_type, fields, display_fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, plain(v)])), media: JSON.parse(row.media) };
   }
   private async card(cardId: string): Promise<CardRow> {
-    return await this.db.getFirstAsync<CardRow>("SELECT c.*,n.deck_id FROM cards c JOIN notes n ON n.id=c.note_id WHERE c.id=?", id(cardId)) || fail("NOT_FOUND");
+    return await this.db.getFirstAsync<CardRow>("SELECT c.*,n.deck_id FROM cards c JOIN notes n ON n.id=c.note_id WHERE c.id=? AND "+activeCard, id(cardId)) || fail("NOT_FOUND");
+  }
+  // First scores are separate from old memory so undo can still compare an
+  // existing grade byte for byte. New grades carry the score inside memory.
+  private async memory(row:CardRow):Promise<Memory> {
+    const m=JSON.parse(row.memory) as Memory;
+    if(m.automaticity===undefined) {
+      const old = row.state ? await this.db.getFirstAsync<{value:string}>("SELECT value FROM metadata WHERE key=?",initialKey(row.id)) : null;
+      m.automaticity = Number(old?.value ?? (row.state ? 1 : 0));
+    }
+    return m;
+  }
+  private async hintOverride(deckId:number) {
+    const row=await this.db.getFirstAsync<{value:string}>("SELECT value FROM metadata WHERE key=?",deckHintKey(deckId));
+    return row ? row.value==="1" : null;
+  }
+  private async setHints(deckId:number,value:unknown) {
+    if(value===undefined)return;
+    if(value===null)await this.db.runAsync("DELETE FROM metadata WHERE key=?",deckHintKey(deckId));
+    else if(typeof value==="boolean")await this.db.runAsync("INSERT OR REPLACE INTO metadata(key,value) VALUES(?,?)",deckHintKey(deckId),value?"1":"0");
+    else fail();
+  }
+  private async hintsEnabled(deck:DeckRow) {
+    const profile=await this.profile();
+    if(profile.typing_hints===false)return false;
+    // An explicit branch setting governs its descendants until a child
+    // chooses its own value. The global off switch always takes precedence.
+    const override=await this.db.getFirstAsync<{value:string}>(
+      "SELECT m.value FROM decks d JOIN metadata m ON m.key='personal-typing-hints:'||d.id "+
+      "WHERE d.id=? OR substr(lower(?),1,length(d.path)+2)=lower(d.path)||'::' ORDER BY length(d.path) DESC LIMIT 1",deck.id,deck.path);
+    return override?.value!=="0";
   }
   private async presentation(row: CardRow) {
     const stored = await this.note(String(row.note_id)), note = this.noteDto(stored), deck = await this.deck(note.deck_id);
@@ -270,7 +304,14 @@ export class LocalCollection {
         assets.push({ id: m.id, kind: ref.kind, mime_type: m.mime, path: m.source_path || m.id, ...(generated ? { ai_generated: true } : {}) });
       }
     }
-    return localPresentation({ id: String(row.id), version: row.version, ord: row.ord }, note, deck.path, assets, JSON.parse(stored.rendering || "{}"));
+    const units=await readSenses(this.db,row.note_id);
+    const specific=row.ord>=firstSenseOrd ? units[row.ord-firstSenseOrd] : undefined;
+    if(row.ord>=firstSenseOrd && !specific)fail("NOT_FOUND");
+    const result = localPresentation({ id: String(row.id), version: row.version, ord: isTyping(row.ord)?3:1 },
+      note, deck.path, assets, JSON.parse(stored.rendering || "{}"), {units,specific});
+    result.automaticity=(await this.memory(row)).automaticity;
+    if(result.typing)result.typing.hints=await this.hintsEnabled(deck);
+    return result;
   }
   private async scope(url: URL) {
     const deckId = url.searchParams.get("deck_id");
@@ -286,9 +327,9 @@ export class LocalCollection {
     // Select scheduling columns only. Reading a question never loads the text
     // or images of the rest of the collection.
     return this.db.getAllAsync<AvailableCard>(`SELECT c.id,c.note_id,c.version,c.ord,c.state,c.due,n.deck_id FROM cards c JOIN notes n ON n.id=c.note_id JOIN decks d ON d.id=n.deck_id
-      WHERE ${filter.clause} AND (? OR c.due<=?)${specific.sql}
-      AND(c.state<>0 OR (SELECT count(DISTINCT e.card_id) FROM events e JOIN notes en ON en.id=e.note_id WHERE en.deck_id=d.id AND e.day=? AND e.state_before=0)<d.daily_new_limit)
-      AND NOT EXISTS(SELECT 1 FROM events e WHERE e.note_id=c.note_id AND e.card_id<>c.id AND e.day=?)
+      WHERE ${activeCard} AND ${filter.clause} AND (? OR c.due<=?)${specific.sql}
+      AND(c.state<>0 OR (SELECT count(DISTINCT e.card_id) FROM events e JOIN notes en ON en.id=e.note_id WHERE ${activeEvent} AND en.deck_id=d.id AND e.day=? AND e.state_before=0)<d.daily_new_limit)
+      AND NOT EXISTS(SELECT 1 FROM events e WHERE ${activeEvent} AND e.note_id=c.note_id AND e.card_id<>c.id AND e.day=?)
       ORDER BY ${studyPriority},CASE WHEN c.state=0 THEN random() END,c.due,c.id`, ...filter.values, future ? 1 : 0, at.toISOString(), ...specific.values, day, day);
   }
   // This read shares the collection queue and sees only committed events.
@@ -356,7 +397,7 @@ export class LocalCollection {
   }
   private async newSlots(deckId: number, p: ProductProfile, at: Date) {
     const deck = await this.deck(String(deckId));
-    const used = await this.db.getFirstAsync<{ n: number }>("SELECT count(DISTINCT e.card_id) n FROM events e JOIN notes en ON en.id=e.note_id WHERE en.deck_id=? AND e.day=? AND e.state_before=0", deckId, dateKey(at, p.study_time_zone));
+    const used = await this.db.getFirstAsync<{ n: number }>("SELECT count(DISTINCT e.card_id) n FROM events e JOIN notes en ON en.id=e.note_id WHERE "+activeEvent+" AND en.deck_id=? AND e.day=? AND e.state_before=0", deckId, dateKey(at, p.study_time_zone));
     return Math.max(0, deck.daily_new_limit - used!.n);
   }
   private async counts(rows: AvailableCard[], p: ProductProfile, at: Date, reserved?: { deckId: number; slots: number }): Promise<Counters> {
@@ -395,7 +436,7 @@ export class LocalCollection {
   }
   private async deckDto(row: DeckRow, at: Date, children = true): Promise<Deck> {
     const p = await this.profile(), url = new URL(`https://local.invalid/study/next?deck_id=${row.id}&include_children=${children}`);
-    return { ...row, id: String(row.id), request_retention: await this.deckRetention(row.id), counters: await this.counts(await this.available(url, at, p), p, at) };
+    return { ...row, id: String(row.id), typing_hints:await this.hintOverride(row.id), request_retention: await this.deckRetention(row.id), counters: await this.counts(await this.available(url, at, p), p, at) };
   }
   // The expiry belongs to this one prepared object. It is private to the
   // collection and disappears with the preview, without changing any files.
@@ -428,9 +469,9 @@ export class LocalCollection {
         const filter = await this.scope(url);
         const deadline = await this.db.getFirstAsync<{ due: string | null }>(`
           SELECT min(c.due) AS due FROM cards c JOIN notes n ON n.id=c.note_id
-          WHERE ${filter.clause} AND c.note_id<>? AND c.due>? AND c.due<?
+          WHERE ${activeCard} AND ${filter.clause} AND c.note_id<>? AND c.due>? AND c.due<?
             AND ${studyPriority} < ?
-            AND NOT EXISTS (SELECT 1 FROM events e WHERE e.day=? AND e.note_id=c.note_id AND e.card_id<>c.id)`,
+            AND NOT EXISTS (SELECT 1 FROM events e WHERE ${activeEvent} AND e.day=? AND e.note_id=c.note_id AND e.card_id<>c.id)`,
           ...filter.values, active.note_id, at.toISOString(), nextDay(at,1,p.study_time_zone).toISOString(),
           remaining[0].state === 0 ? 2 : 1, candidate.study_date);
         if (deadline?.due) this.priorityChanges.set(candidate, Date.parse(deadline.due));
@@ -443,16 +484,16 @@ export class LocalCollection {
   }
   private async question(rows: AvailableCard[], p: ProductProfile, at: Date, reserved?: { deckId: number; slots: number }): Promise<StudyQueue> {
     const c = await this.card(String(rows[0].id)), presentation = await this.presentation(c);
-    const card: StudyCard = { id: String(c.id), version: c.version, note_id: String(c.note_id), note_version: presentation.note_version, state: states[c.state], template_key: presentation.template_key, presentation, grade_options: ratings(JSON.parse(c.memory), at, await this.schedulingProfile(p,c.deck_id)) };
+    const card: StudyCard = { id: String(c.id), version: c.version, note_id: String(c.note_id), note_version: presentation.note_version, state: states[c.state], template_key: presentation.template_key, presentation, grade_options: reviewOptions({...JSON.parse(c.memory),automaticity:presentation.automaticity}, at, await this.schedulingProfile(p,c.deck_id)) };
     return { review_continuation: true, card, server_time: at.toISOString(), study_date: dateKey(at, p.study_time_zone), study_time_zone: p.study_time_zone, counters: await this.counts(rows, p, at, reserved), empty_reason: null, next_due_at: null };
   }
   private async queue(url: URL, at: Date): Promise<StudyQueue> {
     const p = await this.profile(), rows = await this.available(url, at, p);
     if (rows.length) return this.question(rows, p, at);
     const future = await this.available(url, at, p, true), filter = await this.scope(url);
-    const total = await this.db.getFirstAsync<{ n: number }>(`SELECT count(*) n FROM cards c JOIN notes n ON n.id=c.note_id WHERE ${filter.clause}`, ...filter.values);
+    const total = await this.db.getFirstAsync<{ n: number }>(`SELECT count(*) n FROM cards c JOIN notes n ON n.id=c.note_id WHERE ${activeCard} AND ${filter.clause}`, ...filter.values);
     let nextDue = future.map(c => c.due).sort()[0] || null;
-    const quota = await this.db.getFirstAsync<{ n: number }>(`SELECT count(*) n FROM cards c JOIN notes n ON n.id=c.note_id WHERE ${filter.clause} AND c.state=0`, ...filter.values);
+    const quota = await this.db.getFirstAsync<{ n: number }>(`SELECT count(*) n FROM cards c JOIN notes n ON n.id=c.note_id WHERE ${activeCard} AND ${filter.clause} AND c.state=0`, ...filter.values);
     const reason = !total!.n ? "finished" : nextDue ? "learning_wait" : quota!.n ? "daily_limit" : "siblings_buried";
     if (!nextDue && total!.n) nextDue = nextDay(at, 1, p.study_time_zone).toISOString();
     return { review_continuation: true, card: null, server_time: at.toISOString(), study_date: dateKey(at, p.study_time_zone), study_time_zone: p.study_time_zone, counters: { new: 0, learn: 0, due: 0 }, empty_reason: reason, next_due_at: nextDue };
@@ -479,11 +520,11 @@ export class LocalCollection {
       if (method === "GET") return p;
       if (method !== "PATCH") fail();
       expected(p.version);
-      const allowed = ["display_name", "interface_language", "translation_language", "study_languages", "study_time_zone", "again_delay_minutes", "request_retention", "onboarding_completed"];
+      const allowed = ["typing_hints","display_name", "interface_language", "translation_language", "study_languages", "study_time_zone", "again_delay_minutes", "request_retention", "onboarding_completed"];
       if (Object.keys(body).some(k => ![...allowed, "expected_version"].includes(k))) fail();
       const next = { ...p, ...Object.fromEntries(allowed.filter(k => k in body).map(k => [k, body[k]])), version: p.version + 1 } as ProductProfile;
       try { new Intl.DateTimeFormat("en", { timeZone: next.study_time_zone }); } catch { fail(); }
-      if (!next.display_name.trim() || next.display_name.length > 80 || !["ru", "en"].includes(next.interface_language) || !["ru", "en"].includes(next.translation_language) || !Array.isArray(next.study_languages) || !next.study_languages.length || next.study_languages.some(l => !["en", "ja"].includes(l)) || ![0.85, 0.875, 0.9, 0.925, 0.95].includes(next.request_retention ?? 0.9) || !Number.isInteger(next.again_delay_minutes) || next.again_delay_minutes! < 1 || next.again_delay_minutes! > 1440) fail();
+      if ((next.typing_hints !== undefined && typeof next.typing_hints !== "boolean") || !next.display_name.trim() || next.display_name.length > 80 || !["ru", "en"].includes(next.interface_language) || !["ru", "en"].includes(next.translation_language) || !Array.isArray(next.study_languages) || !next.study_languages.length || next.study_languages.some(l => !["en", "ja"].includes(l)) || ![0.85, 0.875, 0.9, 0.925, 0.95].includes(next.request_retention ?? 0.9) || !Number.isInteger(next.again_delay_minutes) || next.again_delay_minutes! < 1 || next.again_delay_minutes! > 1440) fail();
       await this.db.runAsync("UPDATE metadata SET value=? WHERE key='profile'", JSON.stringify(next));
       return next;
     }
@@ -493,17 +534,18 @@ export class LocalCollection {
       return localStatistics(this.db, url.searchParams, filter, deckId ? (await this.deck(deckId)).path : messages(p.interface_language)("whole_collection_018a13"), at, p.study_time_zone);
     }
     if (path === "/decks" && method === "GET") {
-      const rows = await this.db.getAllAsync<DeckRow>("SELECT * FROM decks ORDER BY id LIMIT 100 OFFSET ?", Number(url.searchParams.get("cursor") || 0));
+      const rows = await this.db.getAllAsync<DeckRow>("SELECT d.* FROM decks d WHERE "+activeDeck+" ORDER BY d.id LIMIT 100 OFFSET ?", Number(url.searchParams.get("cursor") || 0));
       return { items: await Promise.all(rows.map(d => this.deckDto(d, at))), next_cursor: rows.length === 100 ? String(Number(url.searchParams.get("cursor") || 0) + 100) : null };
     }
     if (path === "/decks" && method === "POST") {
       const name = String(body.path || "").trim();
-      if (!name || name.length > 512 || name.split("::").some(s => !s.trim() || s.length > 80) || /[\u0000-\u001f]/.test(name)) fail();
+      if (!name || reservedPath(name) || name.length > 512 || name.split("::").some(s => !s.trim() || s.length > 80) || /[\u0000-\u001f]/.test(name)) fail();
       const parent = name.split("::").slice(0, -1).join("::");
       if (parent && !await this.db.getFirstAsync("SELECT id FROM decks WHERE path=?", parent)) fail("NOT_FOUND");
       if (await this.db.getFirstAsync("SELECT id FROM decks WHERE path=?", name)) fail("CONFLICT");
       await this.db.runAsync("INSERT INTO decks(path,daily_new_limit) VALUES(?,?)", name, limit(body.daily_new_limit));
       const row = await this.db.getFirstAsync<DeckRow>("SELECT * FROM decks WHERE id=last_insert_rowid()");
+      await this.setHints(row!.id,body.typing_hints);
       await this.setDeckRetention(row!.id, body.request_retention);
       return this.deckDto(row!, at);
     }
@@ -515,12 +557,14 @@ export class LocalCollection {
       if (method === "DELETE") {
         const children = await this.db.getAllAsync<{ id: number }>("SELECT id FROM decks WHERE id=? OR substr(lower(path),1,?)=?", d.id, d.path.length + 2, d.path.toLowerCase() + "::");
         for (const child of children) {
+          await this.setHints(child.id,null);
           await this.setDeckRetention(child.id, null);
           await this.db.runAsync("DELETE FROM decks WHERE id=?", child.id);
         }
         return undefined;
       }
       if (method !== "PATCH") fail();
+      await this.setHints(d.id,body.typing_hints);
       await this.setDeckRetention(d.id, body.request_retention);
       // A frequency or daily-limit change is local to this one deck.
       // Do not change the versions or settings of unrelated descendants.
@@ -530,7 +574,7 @@ export class LocalCollection {
         return this.deckDto(await this.deck(String(d.id)), at);
       }
       const renamed = String(body.path).trim();
-      if (!renamed || renamed.length > 512 || renamed.split("::").some(s => !s.trim() || s.length > 80) || /[\u0000-\u001f]/.test(renamed) || renamed.toLowerCase().startsWith(d.path.toLowerCase() + "::")) fail();
+      if (!renamed || reservedPath(renamed) || renamed.length > 512 || renamed.split("::").some(s => !s.trim() || s.length > 80) || /[\u0000-\u001f]/.test(renamed) || renamed.toLowerCase().startsWith(d.path.toLowerCase() + "::")) fail();
       const parent = renamed.split("::").slice(0, -1).join("::");
       if (parent && !await this.db.getFirstAsync("SELECT id FROM decks WHERE path=?", parent)) fail("NOT_FOUND");
       const children = await this.db.getAllAsync<DeckRow>("SELECT * FROM decks WHERE id=? OR substr(lower(path),1,?)=? ORDER BY length(path)", d.id, d.path.length + 2, d.path.toLowerCase() + "::");
@@ -552,7 +596,7 @@ export class LocalCollection {
     }
     if (path === "/notes" && method === "POST") {
       await this.deck(id(body.deck_id));
-      if (!["english_context", "japanese_kiku", "japanese_kana"].includes(body.note_type)) fail();
+      if (body.note_type !== "english_context") fail();
       let fields = this.fields(body.fields), rendering = {};
       const refs = body.media || [];
       if (!Array.isArray(refs) || refs.length > 16) fail();
@@ -578,22 +622,45 @@ export class LocalCollection {
       // Store creation time in the already journaled metadata table. This
       // avoids inventing old dates or changing the portable SQLite schema.
       await this.db.runAsync("INSERT INTO metadata(key,value) VALUES(?,?)", "note-created:" + row!.id, at.toISOString());
-      const ords = body.note_type === "english_context" ? [0, 1, 2, 3] : body.note_type === "japanese_kiku" ? [100] : [200];
+      const ords = [1, 3];
       for (const ord of ords) await this.db.runAsync("INSERT INTO cards(note_id,ord,state,due,memory) VALUES(?,?,0,?,?)", row!.id, ord, at.toISOString(), JSON.stringify(freshMemory(at)));
+      await appendSenses(this.db,row!.id,[],selectSenses(fields),at);
       return this.noteDto(row!);
     }
     const noteMatch = path.match(/^\/notes\/(\d+)(\/cards)?$/);
     if (noteMatch) {
       const n = await this.note(noteMatch[1]);
       if (noteMatch[2]) return this.browser(new URL(`https://local.invalid/cards?note_id=${n.id}`));
-      if (method === "GET") return this.noteDto(n);
+      if (method === "GET") {
+        const editing=url.searchParams.get("study_card_id");
+        if(!editing)return this.noteDto(n);
+        const row=await this.card(id(editing));
+        if(row.note_id!==n.id)fail("NOT_FOUND");
+        if(row.ord<firstSenseOrd)return this.noteDto(n);
+        const sense=(await readSenses(this.db,n.id))[row.ord-firstSenseOrd];
+        if(!sense)fail("NOT_FOUND");
+        const data={...JSON.parse(n.fields),meaning_ru:sense.ru,meaning_en:sense.en,sentence:sense.example};
+        return this.noteDto({...n,fields:JSON.stringify(data)});
+      }
       expected(n.version, method === "DELETE" ? Number(url.searchParams.get("expected_version")) : body.expected_version);
       if (method === "DELETE") {
+        await this.db.runAsync("DELETE FROM metadata WHERE key=?", senseKey(n.id));
         await this.db.runAsync("DELETE FROM metadata WHERE key=?", replacementKey(String(n.id)));
         await this.db.runAsync("DELETE FROM notes WHERE id=?", n.id);
         return undefined;
       }
       if (method !== "PATCH") fail();
+      if (body.add_meaning) {
+        const fields=JSON.parse(n.fields), senses=await readSenses(this.db,n.id);
+        const ru=plain(body.add_meaning.ru),example=plain(body.add_meaning.example);
+        const extra={ru,example,en:"",pos:""};
+        if (!ru || !/[а-яё]/i.test(ru) || ru.length>512 || senses.length>=90 ||
+            !usableExample(example,n.word) || reverseClueLeaks(n.word,ru).length ||
+            [{...extra,ru:fields.meaning_ru},...senses].some(s=>sameSense(s,extra))) fail();
+        await appendSenses(this.db,n.id,senses,[extra],at);
+        await this.db.runAsync("UPDATE notes SET version=version+1 WHERE id=?",n.id);
+        return this.noteDto(await this.note(String(n.id)));
+      }
       // Rebuild this exact card before committing the edit. A failed render
       // rolls back the note instead of leaving the learner on an unusable card.
       // This path never changes scheduling rows, events or media attachments.
@@ -602,9 +669,24 @@ export class LocalCollection {
         if (card.note_id !== n.id || card.version !== body.expected_card_version) fail("STALE_VERSION");
         const keys = Object.keys(body.fields || {});
         if (!keys.length || keys.some(key => !editableKeys(n.note_type).includes(key)) || body.deck_id !== undefined) fail();
-        const fields = this.fields(body.fields, JSON.parse(n.fields));
+        // Editing one typing sense must never overwrite a different
+        // meaning or silently move its repetition history.
+        const senses=await readSenses(this.db,n.id);
+        let edits=body.fields;
+        if(card.ord>=firstSenseOrd){
+          const index=card.ord-firstSenseOrd, old=senses[index];
+          if(!old)fail("NOT_FOUND");
+          const changes={...body.fields};
+          const unit={...old,ru:plain(changes.meaning_ru??old.ru),en:plain(changes.meaning_en??old.en),example:plain(changes.sentence??old.example)};
+          if(!unit.ru || reverseClueLeaks(n.word,unit.ru).length || !usableExample(unit.example,n.word))fail();
+          senses[index]=unit;
+          await this.db.runAsync("UPDATE metadata SET value=? WHERE key=?",JSON.stringify(senses),senseKey(n.id));
+          delete changes.meaning_ru;delete changes.meaning_en;delete changes.sentence;
+          edits=changes;
+        }
+        const fields = this.fields(edits, JSON.parse(n.fields));
         if (n.note_type === "japanese_kiku" && (!plain(fields.Expression).trim() || plain(fields.Expression).length > 200)) fail();
-        const rendering = studyRendering(n.rendering, body.fields, fields, n.note_type);
+        const rendering = studyRendering(n.rendering, edits, fields, n.note_type);
         await this.db.runAsync("UPDATE notes SET fields=?,word=?,rendering=?,version=version+1 WHERE id=?",
           JSON.stringify(fields), plain(fields.word || fields.Expression || fields.Question), rendering, n.id);
         return this.presentation(card);
@@ -633,8 +715,12 @@ export class LocalCollection {
     const filter = await this.scope(url), pageSize = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 30)));
     const cursor = Number(url.searchParams.get("cursor") || 0);
     if (!Number.isSafeInteger(cursor) || cursor < 0 || !Number.isInteger(pageSize)) fail();
-    const rows = await this.db.getAllAsync<CardRow & { word: string; note_version: number }>(`SELECT c.*,n.deck_id,n.word,n.version note_version FROM cards c JOIN notes n ON n.id=c.note_id WHERE ${filter.clause} AND c.id>? AND instr(lower(n.word),lower(?))>0 AND(? IS NULL OR n.id=?) ORDER BY c.id LIMIT ?`, ...filter.values, cursor, url.searchParams.get("q") || "", url.searchParams.get("note_id"), url.searchParams.get("note_id"), pageSize + 1);
-    const items: CardSummary[] = rows.slice(0, pageSize).map(c => ({ id: String(c.id), version: c.version, note_id: String(c.note_id), note_version: c.note_version, deck_id: String(c.deck_id), template_ord: c.ord, state: states[c.state], due: c.due, word: c.word }));
+    const rows = await this.db.getAllAsync<CardRow & { word: string; note_version: number }>(`SELECT c.*,n.deck_id,n.word,n.version note_version FROM cards c JOIN notes n ON n.id=c.note_id WHERE ${activeCard} AND ${filter.clause} AND c.id>? AND instr(lower(n.word),lower(?))>0 AND(? IS NULL OR n.id=?) ORDER BY c.id LIMIT ?`, ...filter.values, cursor, url.searchParams.get("q") || "", url.searchParams.get("note_id"), url.searchParams.get("note_id"), pageSize + 1);
+    const items: CardSummary[] = await Promise.all(rows.slice(0,pageSize).map(async c => ({
+      automaticity:(await this.memory(c)).automaticity,
+      ...(isTyping(c.ord) ? {study_meaning:c.ord===3
+        ? plain(this.noteDto(await this.note(String(c.note_id))).fields.meaning_ru)
+        : (await readSenses(this.db,c.note_id))[c.ord-firstSenseOrd]?.ru} : {}), id: String(c.id), version: c.version, note_id: String(c.note_id), note_version: c.note_version, deck_id: String(c.deck_id), template_ord: isTyping(c.ord)?3:1, state: states[c.state], due: c.due, word: c.word })));
     return { items, next_cursor: rows.length > pageSize ? items.at(-1)!.id : null };
   }
   private async review(url: URL, body: ReviewBody, at: Date, key: string): Promise<ReviewReceipt> {
@@ -644,18 +730,18 @@ export class LocalCollection {
     if (c.due > at.toISOString()) fail("CONFLICT");
     const available = await this.available(new URL(`https://local.invalid/study/next?deck_id=${c.deck_id}&include_children=false`), at, p, false, c.id);
     if (!available.some(row => row.id === c.id)) fail("CONFLICT");
-    if (c.ord === 3) {
+    if (isTyping(c.ord)) {
       if (!body.typing || body.rating !== (body.typing.give_up ? 1 : 4)) fail();
       if (!body.typing!.give_up && normalizeAnswer(body.typing!.answer) !== normalizeAnswer(localTyping(this.noteDto(n).fields).answer)) fail("WRONG_ANSWER");
     } else if (body.typing) fail();
-    const next = schedule(JSON.parse(c.memory) as Memory, body.rating, at, await this.schedulingProfile(p,c.deck_id));
+    const {next,policy} = reviewPlan(await this.memory(c), body.rating, at, await this.schedulingProfile(p,c.deck_id));
     await rememberGrade(this.db, { id: key, card: c.id, note: n.id, deck: n.deck_id, version: c.version + 1,
       day: dateKey(at, p.study_time_zone), due: c.due, state: c.state, memory: c.memory });
     await this.db.runAsync("UPDATE cards SET memory=?,state=?,due=?,version=version+1 WHERE id=?", JSON.stringify(next), next.state, next.due, c.id);
-    await this.db.runAsync("INSERT INTO events(id,card_id,note_id,deck_id,day,state_before,rating,at,detail) VALUES(?,?,?,?,?,?,?,?,?)", key, c.id, n.id, n.deck_id, dateKey(at, p.study_time_zone), c.state, body.rating, at.toISOString(), JSON.stringify({ before: JSON.parse(c.memory), after: next, typing: body.typing ?? null }));
+    await this.db.runAsync("INSERT INTO events(id,card_id,note_id,deck_id,day,state_before,rating,at,detail) VALUES(?,?,?,?,?,?,?,?,?)", key, c.id, n.id, n.deck_id, dateKey(at, p.study_time_zone), c.state, body.rating, at.toISOString(), JSON.stringify({ before: JSON.parse(c.memory), after: next, policy, typing: body.typing ?? null }));
     // A successful answer is durable even if reading the next question fails.
     // The existing controller loads it separately after accepting this receipt.
-    return { review_id: key, card_id: String(c.id), card_version: c.version + 1, answered_at: at.toISOString(), due: next.due, rating: body.rating, replayed: false };
+    return { review_id: key, card_id: String(c.id), card_version: c.version + 1, automaticity:next.automaticity, answered_at: at.toISOString(), due: next.due, rating: body.rating, replayed: false };
   }
   async download(mediaId: string, mime: string) {
     await this.tail;

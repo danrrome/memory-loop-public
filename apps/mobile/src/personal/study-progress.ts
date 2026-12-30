@@ -1,3 +1,4 @@
+import { activeCard, activeEvent } from "./active-cards";
 import type { SqlDriver, SqlValue } from "../cache/store";
 import type { StudyCard } from "../study/types";
 import { dateKey, nextDay } from "./scheduler";
@@ -33,7 +34,7 @@ export async function readStudyProgress(db: SqlDriver, scope: { clause: string; 
              sum(e.state_before IN (1,3)) AS learning,
              count(DISTINCT CASE WHEN e.state_before=0 THEN e.card_id END) AS introduced
       FROM events e JOIN notes n ON n.id=e.note_id
-      WHERE e.day=? AND ${scope.clause} GROUP BY n.deck_id
+      WHERE ${activeEvent} AND e.day=? AND ${scope.clause} GROUP BY n.deck_id
     ), eligible AS (
       -- Only one sibling can be studied per note today. Prefer a ready
       -- question over a later one, then follow the normal stage ordering.
@@ -41,9 +42,9 @@ export async function readStudyProgress(db: SqlDriver, scope: { clause: string; 
              min((CASE WHEN c.due<=? THEN 0 ELSE 3 END) + ${studyPriority}) % 3 AS stage
       FROM cards c JOIN notes n ON n.id=c.note_id JOIN decks d ON d.id=n.deck_id
       LEFT JOIN answered a ON a.deck_id=n.deck_id
-      WHERE c.due<? AND ${scope.clause}
+      WHERE ${activeCard} AND c.due<? AND ${scope.clause}
         AND (c.state<>0 OR coalesce(a.introduced,0)<d.daily_new_limit)
-        AND NOT EXISTS (SELECT 1 FROM events e WHERE e.day=? AND e.note_id=c.note_id AND e.card_id<>c.id)
+        AND NOT EXISTS (SELECT 1 FROM events e WHERE ${activeEvent} AND e.day=? AND e.note_id=c.note_id AND e.card_id<>c.id)
       GROUP BY n.deck_id,c.note_id
     ), remaining AS (
       SELECT deck_id, sum(stage=0) AS due_left, sum(stage=1) AS learn_left,

@@ -4,7 +4,7 @@ import type { GradeOption } from "../study/types";
 
 // Store dates as ISO strings; restore actual Date objects before calling FSRS.
 // This is persistent scheduling data, rather than the server's display cache.
-export type Memory = Omit<Card, "due" | "last_review"> & { due: string; last_review?: string };
+export type Memory = Omit<Card, "due" | "last_review"> & { due: string; last_review?: string; automaticity?: number };
 export function freshMemory(at: Date): Memory { return encode(createEmptyCard(at)); }
 export function encode(card: Card): Memory {
   return { ...card, due: card.due.toISOString(), last_review: card.last_review?.toISOString() };
@@ -29,8 +29,8 @@ export function nextDay(at: Date, days: number, zone: string) {
   }
   return new Date(guess);
 }
-export function schedule(memory: Memory, rating: 1 | 3 | 4, at: Date, profile: ProductProfile): Memory {
-  const engine = fsrs({ request_retention: profile.request_retention ?? 0.9, maximum_interval: 36500, enable_fuzz: true, enable_short_term: true, learning_steps: ["1m", "10m"], relearning_steps: ["10m"] });
+export function schedule(memory: Memory, rating: 1 | 3 | 4, at: Date, profile: ProductProfile, fuzz = true): Memory {
+  const engine = fsrs({ request_retention: profile.request_retention ?? 0.9, maximum_interval: 36500, enable_fuzz: fuzz, enable_short_term: true, learning_steps: ["1m", "10m"], relearning_steps: ["10m"] });
   // Match Service's calendar days, rather than treating each day as 24 UTC hours.
   // Service uses this same runtime extension point in the pinned 5.4.1.
   // Its declaration is private; the selected constructor still exists at runtime.

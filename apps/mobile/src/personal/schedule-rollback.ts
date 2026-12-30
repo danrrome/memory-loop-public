@@ -1,3 +1,4 @@
+import { activeCard, activeDeck } from "./active-cards";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import type { SqlDriver } from "../cache/store";
@@ -85,7 +86,7 @@ export async function planRollback(db: SqlDriver, now: Date, zone: string, pendi
   const previous = JSON.parse(await stored(db, receiptKey) ?? "null") as {today: string} | null;
   if (previous && previous.today >= today) return blocked("done");
   const rows = await db.getAllAsync<OldCard>(
-    "SELECT c.id,c.version,c.state,c.due,c.memory,n.deck_id FROM cards c JOIN notes n ON n.id=c.note_id WHERE c.state<>0 ORDER BY c.id");
+    "SELECT c.id,c.version,c.state,c.due,c.memory,n.deck_id FROM cards c JOIN notes n ON n.id=c.note_id WHERE "+activeCard+" AND c.state<>0 ORDER BY c.id");
   if (!rows.length) return blocked("current");
   // Earlier manual schedule moves left the actual history intact. Do not
   // count that gap twice. A collection with no history uses its last
@@ -105,9 +106,9 @@ export async function planRollback(db: SqlDriver, now: Date, zone: string, pendi
     // Aggregate once. Joining all new cards separately for every note is
     // quadratic on SQLite versions that prefer the state/due index.
     "WITH fresh AS (SELECT n.deck_id,count(*) n FROM cards c JOIN notes n ON n.id=c.note_id " +
-    "WHERE c.state=0 AND c.due<=? GROUP BY n.deck_id) " +
+    "WHERE "+activeCard+" AND c.state=0 AND c.due<=? GROUP BY n.deck_id) " +
     "SELECT d.id,d.path,min(d.daily_new_limit,coalesce(f.n,0)) fresh FROM decks d " +
-    "LEFT JOIN fresh f ON f.deck_id=d.id ORDER BY d.path COLLATE NOCASE", at);
+    "LEFT JOIN fresh f ON f.deck_id=d.id WHERE "+activeDeck+" ORDER BY d.path COLLATE NOCASE", at);
   const groups = new Map<string, Group>(), byDeck = new Map<number, Group>();
   const zero = () => ({ due: 0, learn: 0, new: 0 });
   for (const deck of decks) {
