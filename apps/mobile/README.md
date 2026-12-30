@@ -6,6 +6,16 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
+## Personal 0.6.21 · Widened the audio button and enlarged card illustrations
+
+Doubled the width of the headphone button and kept it centred under the transcription. During playback the button turns mint green, the headphones turn dark and the play triangle becomes a stop square. Tap again to stop.
+
+Increased the displayed width and height of square illustrations by 20%. Removed the empty bands above and below wide images in every deck. The app still shows the entire picture and keeps your original files.
+
+Install this update over Personal 0.6.20 and keep your current collection folder. Review intervals and study progress are unchanged.
+
+The native and web players share a 104 by 48 button in layout units. The player reports when playback starts and stops. The card uses the dimensions reported by the image loader to fit wide shots. A square occupies up to 80% of the available width.
+
 ## Personal 0.6.20 · Simplified pronunciation playback
 
 Tap the headphones below a word to hear the recording. The triangle changes to a square during playback. Tap again to stop.
