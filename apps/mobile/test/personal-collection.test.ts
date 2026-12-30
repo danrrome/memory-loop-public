@@ -711,36 +711,45 @@ test("undo reopens typing for correct answers and give-up, preserving subsequent
   }
 });
 
-test("undo on completion survives reopen, frees the new slot and rejects an old review replay", async () => {
-  const f=fixture();let api=f.open();
-  try {
-    const parent=await deck(api), child=await deck(api,"English::A",1);
-    await note(api,child); await note(api,child,"shine");
-    const scope={deck_id:parent.id,include_children:true};
-    const q=await queue(api,parent), action=body(q,4);
-    await write(api,"POST","/reviews",isReceipt,action,action.review_id);
-    api=f.reopen();
-    const c=new StudyController(localOwner,scope,api,memoryPendingStore(),randomUUID);
-    await c.start();
-    assert.equal(c.snapshot().status,"complete");
-    assert.equal(c.snapshot().undoReviewId,action.review_id);
-    assert.equal((await api.collection.studyProgress(scope)).new.done,1);
-    await assert.rejects(api.collection.undoReview({...scope,include_children:false},action.review_id),/CONFLICT/);
-    const undo = c.undoLast(action.review_id);
-    assert.equal(c.snapshot().queue?.card?.id,q.card!.id);
-    assert.equal(c.snapshot().status,"back");
-    assert.equal(c.snapshot().undoPreview,true);
-    await undo;
-    assert.equal(c.snapshot().queue?.card?.id,q.card!.id);
-    assert.equal(c.snapshot().queue?.counters.new,1);
-    assert.equal(c.snapshot().answered,0);
-    assert.deepEqual((await api.collection.studyProgress(scope)).new,{done:0,total:1});
-    await assert.rejects(write(api,"POST","/reviews",isReceipt,action,action.review_id),/STALE_VERSION/);
-    assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,0);
-    c.stop();await api.collection.open();
-    assert.equal((await queue(f.reopen(),parent)).undo_review_id,undefined);
-  }finally{ f.close(); }
-});
+// The new queue randomises sibling templates. Cover each side explicitly
+// so neither template can make a correct restore look like a regression.
+for (const ord of [1,3] as const) {
+  const template = ord === 3 ? "english_typing" : "english_recognition";
+  const restoredSide = ord === 3 ? "front" : "back";
+  test("undo on completion survives reopen, frees the new slot and rejects an old review replay: " + template, async () => {
+    const f=fixture();let api=f.open();
+    try {
+      const parent=await deck(api), child=await deck(api,"English::A",1);
+      await note(api,child); await note(api,child,"shine");
+      f.sql().prepare("UPDATE cards SET due='2027-01-01T00:00:00.000Z' WHERE ord<>?").run(ord);
+      const scope={deck_id:parent.id,include_children:true};
+      const q=await queue(api,parent), action=body(q,4);
+      assert.equal(q.card?.template_key,template);
+      await write(api,"POST","/reviews",isReceipt,action,action.review_id);
+      api=f.reopen();
+      const c=new StudyController(localOwner,scope,api,memoryPendingStore(),randomUUID);
+      await c.start();
+      assert.equal(c.snapshot().status,"complete");
+      assert.equal(c.snapshot().undoReviewId,action.review_id);
+      assert.equal((await api.collection.studyProgress(scope)).new.done,1);
+      await assert.rejects(api.collection.undoReview({...scope,include_children:false},action.review_id),/CONFLICT/);
+      const undo = c.undoLast(action.review_id);
+      assert.equal(c.snapshot().queue?.card?.id,q.card!.id);
+      assert.equal(c.snapshot().status,restoredSide);
+      assert.equal(c.snapshot().undoPreview,true);
+      await undo;
+      assert.equal(c.snapshot().status,restoredSide);
+      assert.equal(c.snapshot().queue?.card?.id,q.card!.id);
+      assert.equal(c.snapshot().queue?.counters.new,1);
+      assert.equal(c.snapshot().answered,0);
+      assert.deepEqual((await api.collection.studyProgress(scope)).new,{done:0,total:1});
+      await assert.rejects(write(api,"POST","/reviews",isReceipt,action,action.review_id),/STALE_VERSION/);
+      assert.equal(f.sql().prepare("SELECT count(*) n FROM events").get()!.n,0);
+      c.stop();await api.collection.open();
+      assert.equal((await queue(f.reopen(),parent)).undo_review_id,undefined);
+    }finally{ f.close(); }
+  });
+}
 
 test("undo rejects earlier grades, stale versions and other days without deleting history",async()=>{
   const f=fixture(),api=f.open();
