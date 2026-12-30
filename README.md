@@ -4,7 +4,7 @@
 
 A vocabulary study app for keeping words in context. Build your collection, practise recognition and typing and let the review schedule follow your answers.
 
-**Android Personal 0.6.21 · Under active development**
+**Android Personal 0.6.22 · Under active development**
 
 ## Screenshots from Personal 0.6.2
 
@@ -27,7 +27,7 @@ The cloze example shows a retired card type. Unedited captures from Memory Loop 
 
 ## Install Personal
 
-Download [Memory Loop Personal 0.6.21](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.21/MemoryLoop-0.6.21-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.21) and install it on Android 7 or later.
+Download [Memory Loop Personal 0.6.22](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.22/MemoryLoop-0.6.22-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.22) and install it on Android 7 or later.
 
 Choose a local collection folder when first opening the app. Create a deck, add a note and start studying. Personal does not require a REImproved server account. Keep an independent backup of the complete collection folder, including its media; deleting the folder deletes that collection.
 
@@ -43,15 +43,17 @@ The key is stored in the device's secure store, outside the collection, exports 
 
 Requests go directly to OpenAI, require internet access and are billed to your OpenAI account. The application supplies its model, instructions and independent quality review; you do not need to configure a server address or write prompts. No provider key is distributed with this repository. Manual entry and local study remain available without a key or internet connection.
 
-## Personal 0.6.21 · Widened the audio button and enlarged card illustrations
+## Personal 0.6.22 · Highlighted example words and made undo immediate
 
-Doubled the width of the headphone button and kept it centred under the transcription. During playback the button turns mint green, the headphones turn dark and the play triangle becomes a stop square. Tap again to stop.
+Recognition cards and answer sides now show the target in bold, in the same green as the transcription. In “We rely entirely on evidence”, only **rely** and **on** turn green. Typing still hides both parts until you answer.
 
-Increased the displayed width and height of square illustrations by 20%. Removed the empty bands above and below wide images in every deck. The app still shows the entire picture and keeps your original files.
+Tap the undo arrow to return to the previous card without a spinner. You can choose a replacement grade while the app saves the undo. The app checks that the same card and note were restored before applying the correction. If storage fails, it asks you to retry.
 
-Install this update over Personal 0.6.21 and keep your current collection folder. Review intervals and study progress are unchanged.
+Install the update over your current Personal app and keep the same collection folder. Grading rules and review intervals are unchanged.
 
 ## Pronunciation by meaning
+
+The wide headphone button turns mint green during playback. Tap again to stop. Wide images fit their own proportions without empty bands above or below.
 
 The small voice caption sits below the headphones. Screen readers announce play, stop and retry.
 
@@ -135,7 +137,7 @@ Older Personal collections did not retain note creation dates. Those notes remai
 
 ## Current scope
 
-Personal 0.6.21 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. New speech generation and extension capture import are not included in this version. The optional server WordNet database is not bundled with Personal.
+Personal 0.6.22 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. New speech generation and extension capture import are not included in this version. The optional server WordNet database is not bundled with Personal.
 
 This repository contains the installable Personal application and the shared modules it uses. No REImproved server, hosted account or server configuration is required. Features and compatibility continue to evolve during active development.
 

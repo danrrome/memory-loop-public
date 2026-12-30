@@ -6,6 +6,16 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
+## Personal 0.6.22 · Highlighted example words and made undo immediate
+
+Recognition cards and answer sides now show the target in bold, in the same green as the transcription. In “We rely entirely on evidence”, only **rely** and **on** turn green. Typing still hides both parts until you answer.
+
+Tap the undo arrow to return to the previous card without a spinner. You can choose a replacement grade while the app saves the undo. The app checks that the same card and note were restored before applying the correction. If storage fails, it asks you to retry.
+
+Install the update over your current Personal app and keep the same collection folder. Grading rules and review intervals are unchanged.
+
+The local controller keeps one previous card for undo. After reopening the session it can rebuild the preview from the saved undo point. The folder journal remains authoritative and the app still validates the study date and card version.
+
 ## Personal 0.6.21 · Widened the audio button and enlarged card illustrations
 
 Doubled the width of the headphone button and kept it centred under the transcription. During playback the button turns mint green, the headphones turn dark and the play triangle becomes a stop square. Tap again to stop.
