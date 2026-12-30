@@ -6,7 +6,7 @@ import { GradeButtons } from "../../src/study/GradeButtons";
 import { Screen } from "../../src/ui/Screen";
 import { AppButton } from "../../src/ui/AppButton";
 import { AppText } from "../../src/ui/AppText";
-import { ActivityIndicator, Keyboard, Pressable, View, type TextInput } from "react-native";
+import { Keyboard, Pressable, View, type TextInput } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { StudyEditor } from "../../src/study/StudyEditor";
 import { StudyProgressBar } from "../../src/study/StudyProgressBar";
@@ -41,6 +41,9 @@ export default function Study() {
     shown = state.status === "front" || back || holding,
     undoId = isPersonal ? state.pending?.body.review_id ?? state.undoReviewId : undefined,
     locked = auth.status !== "signed-in" || !!state.pending || waiting || !!state.editing || !!state.undoing,
+    answerLocked = state.undoing && state.undoPreview
+      ? auth.status !== "signed-in" || !!state.pending || !!state.correctionQueued
+      : locked,
     prepared = state.prepared?.card?.presentation;
   function undo() {
     if (!undoId || state.undoing || state.editing) return;
@@ -66,8 +69,8 @@ export default function Study() {
         state={card.state} answered={state.answered} pending={!!state.pending || !!state.undoing} /> : null}
       actions={<Pressable accessibilityRole="button" disabled={state.status==='saving' || state.undoing} onPress={()=>router.replace({pathname:'/decks/[id]',params:{id:deck_id}})}><AppText style={{color:colors.accent,fontSize:14}}>← {t("decks_a7f1e0")}</AppText></Pressable>} footer={
       state.status==='answered' ? <AppButton label={t('typing_continue')} disabled={state.undoing || (!!state.pending && !prepared)} onPress={()=>void controller?.load()}/> :
-      card && state.status==='front' ? card.template_key==='english_typing' ? <AppButton label={t('typing_unknown')} secondary disabled={locked||typingReady} onPress={()=>void controller?.gradeTyping('',true)}/> : <AppButton label={t("show_answer_94f8d5")} disabled={state.undoing} onPress={()=>controller?.reveal()}/> :
-      card && (state.status==='back' || (holding && back && !state.revealedAnswer)) ? <GradeButtons options={card.grade_options} disabled={locked} onGrade={rating=>void controller?.grade(rating)}/> : null
+      card && state.status==='front' ? card.template_key==='english_typing' ? <AppButton label={t('typing_unknown')} secondary disabled={answerLocked||typingReady} onPress={()=>void controller?.gradeTyping('',true)}/> : <AppButton label={t("show_answer_94f8d5")} disabled={state.undoing} onPress={()=>controller?.reveal()}/> :
+      card && (state.status==='back' || (holding && back && !state.revealedAnswer)) ? <GradeButtons options={card.grade_options} disabled={answerLocked} onGrade={rating=>void controller?.grade(rating)}/> : null
     }>
       {presentation && shown ? (
         <>
@@ -93,8 +96,7 @@ export default function Study() {
                   style={({ pressed }) => ({ position: "absolute", top: 0, right: 44,
                     width: 44, height: 44, justifyContent: "center", alignItems: "center",
                     opacity: pressed ? 1 : 0.92 })}>
-                  {state.undoing ? <ActivityIndicator size="small" color={colors.accent} /> :
-                    <Ionicons name="arrow-undo-outline" size={19} color={colors.accent} />}
+                  <Ionicons name="arrow-undo-outline" size={19} color={state.undoing ? colors.muted : colors.accent} />
                 </Pressable>
               ) : null}
               {/* Keep the template label centred. The small pencil has a
@@ -111,7 +113,7 @@ export default function Study() {
               ) : null}
             </View>;
           })}
-          {!back && card?.template_key==='english_typing' ? <TypingAnswer onFocusChange={setFocusedInput} key={owner+':'+card.id+':'+card.version+':'+card.presentation.typing!.answer} answer={card.presentation.typing!.answer} hints={card.presentation.typing!.hints} disabled={locked} error={state.error} onReady={setTypingReady} onAnswer={async text=>{await controller?.gradeTyping(text,false)}}/> : null}
+          {!back && card?.template_key==='english_typing' ? <TypingAnswer onFocusChange={setFocusedInput} key={owner+':'+card.id+':'+card.version+':'+card.presentation.typing!.answer} answer={card.presentation.typing!.answer} hints={card.presentation.typing!.hints} disabled={answerLocked} error={state.error} onReady={setTypingReady} onAnswer={async text=>{await controller?.gradeTyping(text,false)}}/> : null}
           {isPersonal && state.editing && card && controller ? <StudyEditor key={card.id}
             card={card} finish={result => controller.finishEdit(result)} /> : null}
 
@@ -145,7 +147,7 @@ export default function Study() {
       {state.status === "undo-error" ? (
         <>
           <AppText accessibilityRole="alert">{t("study_undo_unconfirmed")}</AppText>
-          <AppButton label={t("study_undo_retry")} loading={state.undoing} onPress={undo} />
+          <AppButton label={t("study_undo_retry")} disabled={state.undoing} onPress={undo} />
         </>
       ) : null}
       {state.status === "conflict" ? (
@@ -174,7 +176,7 @@ export default function Study() {
               {queue.study_time_zone}
             </AppText>
           ) : null}
-          {undoId ? <AppButton secondary label={t("study_undo")} loading={state.undoing} onPress={undo} /> : null}
+          {undoId ? <AppButton secondary label={t("study_undo")} disabled={state.undoing} onPress={undo} /> : null}
           <AppButton
             secondary
             disabled={state.undoing}
