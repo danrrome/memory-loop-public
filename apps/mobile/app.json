@@ -2,10 +2,10 @@
   "expo": {
     "name": "Memory Loop",
     "slug": "memory-loop-mobile",
-    "version": "0.6.21",
+    "version": "0.6.22",
     "icon": "./src/assets/launcher.png",
     "android": {
-      "versionCode": 36,
+      "versionCode": 38,
       "adaptiveIcon": {
         "foregroundImage": "./src/assets/launcher.png",
         "backgroundColor": "#080916"
