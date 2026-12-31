@@ -211,7 +211,7 @@ function assertReviewedVocabulary(note){
   validateLearningFields(note);
   let fields={};try{fields=JSON.parse(note.fields_json||'{}');}catch{throw qualityError('Некорректные дополнительные поля импорта.');}
   const q=fields.QualityReview;
-  if(q?.version!==QUALITY_VERSION||q.status!=='approved'||q.fingerprint!==qualityFingerprint(note))throw qualityError('Английская заметка не прошла актуальную проверку качества. Повторите подготовку импорта.');
+  if(q?.version!==QUALITY_VERSION||q.status!=='approved'||q.fingerprint!==qualityFingerprint(note))throw qualityError('Английская карточка не прошла актуальную проверку качества. Повторите подготовку импорта.');
   return q;
 }
 
