@@ -100,6 +100,12 @@ export function PersonalCardEditor(props: {ready:ReadyCard} | {note:Note}) {
     <NoteFields keys={["meaning_ru","sentence","meaning_en"]} value={draft} onChange={setDraft} disabled={locked}/>
     {meanings.map((entry,index)=><View key={index} style={{gap:14}}>
       <AppText variant="heading">{t("sense_label")} {index+2}</AppText>
+      {stored?.editorMedia?.meanings?.[index] ? <View style={{alignSelf:"center",width:180}}>
+        <PrivateImage asset={{type:"image",asset_id:stored.editorMedia.meanings[index].id,mime_type:stored.editorMedia.meanings[index].mime}}/>
+      </View> : null}
+      {stored && decks.items.some(d=>d.id===note.deck_id && !/(?:^|::)movies(?:$|::)/i.test(d.path)) ?
+        <AppButton compact secondary label={t("sense_image")} disabled={locked || changed}
+          onPress={()=>router.push({pathname:"/notes/[id]",params:{id:note.id,from:"actions",sense:String(index)}})}/> : null}
       <NoteFields keys={Object.keys(entry)} value={entry} disabled={locked}
         onChange={value=>setMeanings(all=>all.map((item,i)=>i===index?value:item))}/>
     </View>)}

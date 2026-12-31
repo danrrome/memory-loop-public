@@ -16,12 +16,13 @@ import { AppButton } from "../../src/ui/AppButton";
 import { Panel } from "../../src/ui/Panel";
 import { fieldLabel } from "../../src/notes/fields";
 export default function NoteDetail() {
-  const { id, from } = useLocalSearchParams<{ id: string; from?: string }>(),
+  const { id, from, sense } = useLocalSearchParams<{ id: string; from?: string; sense?:string }>(),
     remote = useNote(id),
     t = useMessages(),
     router = useRouter(),
     decks = useDecks();
   const note = remote.note;
+  const senseIndex=sense===undefined ? undefined : Number(sense);
   const fromList = isPersonal && from === "replacements";
   const [savedId, setSavedId] = useState("");
   const backToList = () => router.canGoBack() ? router.back() : router.replace("/notes/replacements");
@@ -37,9 +38,9 @@ export default function NoteDetail() {
           </AppText>
           {!isPersonal ? <RepairScreenshot note={note}/> : null}
           {!isPersonal && !note.inactive_reason ? <GenerateMedia note={note} /> : null}
-          {fromList && note.display_fields?.sentence ? <AppText>{note.display_fields.sentence}</AppText> : null}
+          {fromList && senseIndex===undefined && note.display_fields?.sentence ? <AppText>{note.display_fields.sentence}</AppText> : null}
           {fromList && savedId === note.id ? <AppText accessibilityLiveRegion="polite">{t("image_replacement_saved")}</AppText> : null}
-          {isPersonal ? <PersonalImagePanel note={note} onSaved={() => {
+          {isPersonal ? <PersonalImagePanel key={note.id+":"+sense+":"+note.version} senseIndex={senseIndex} note={note} onSaved={() => {
             setSavedId(note.id);
             void remote.refresh();
           }}/> : null}

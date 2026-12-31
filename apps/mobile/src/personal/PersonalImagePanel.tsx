@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { meaningImage } from "./meaning-images";
 import { Image, View } from "react-native";
 import { useRouter } from "expo-router";
 import { randomUUID } from "expo-crypto";
@@ -19,7 +20,7 @@ import { IllustrationSources } from "../notes/IllustrationSources";
 
 /** Generate, inspect, then explicitly attach. The current image is never
  * replaced by a loading placeholder or by an unreviewed provider response. */
-export function PersonalImagePanel({ note, onSaved }: { note: Note; onSaved(): void }) {
+export function PersonalImagePanel({ note, onSaved, senseIndex }: { note: Note; senseIndex?:number; onSaved(): void }) {
   const t = useMessages(), router = useRouter(), decks = useDecks();
   const [style,setStyle] = useState(""), [busy,setBusy] = useState(false), [stage,setStage] = useState(false);
   const [saving,setSaving] = useState(false), [error,setError] = useState<MessageKey | "">("");
@@ -27,8 +28,9 @@ export function PersonalImagePanel({ note, onSaved }: { note: Note; onSaved(): v
   const [result,setResult] = useState<{id:string;version:number;image:PersonalIllustration;preview:string}|null>(null);
   const controller = useRef<AbortController|null>(null), applying = useRef(false);
   const [existingMime,setExistingMime] = useState("");
-  const existing = note.media.find(m=>m.kind==="image" && note.fields.image?.includes(m.id))
-    || note.media.find(m=>m.kind==="image");
+  const sense=senseIndex===undefined ? undefined : note.meanings?.[senseIndex];
+  const fields=sense ? {...note.fields,...sense,meaning_en:sense.meaning_en || sense.meaning_ru} : note.fields;
+  const existing=meaningImage(note,senseIndex);
   useEffect(()=>()=>controller.current?.abort(),[]);
   useEffect(()=>{setResult(null);setStyle("");setStyles([]);setError("");},[note.id]);
   useEffect(()=>{
@@ -39,15 +41,15 @@ export function PersonalImagePanel({ note, onSaved }: { note: Note; onSaved(): v
     return()=>{live=false;};
   },[note.id,existing?.id]);
   const movie = decks.items.some(d=>d.id===note.deck_id && /(?:^|::)movies(?:$|::)/i.test(d.path));
-  if (note.note_type !== "english_context") return null;
-  const requirement = imageRequirement(note.fields.meaning_en, style);
+  if ((senseIndex!==undefined && !sense) || note.note_type !== "english_context") return null;
+  const requirement = imageRequirement(fields.meaning_en, style);
   async function generate() {
     if (requirement || movie || controller.current || busy || saving || applying.current) return;
     const abort = new AbortController(); controller.current = abort;
     setBusy(true);setStage(false);setError("");setResult(null);
     try {
       const apiKey = await readPersonalOpenAIKey(); if (!apiKey) throw Error("PERSONAL_KEY_REQUIRED");
-      const image = await generatePersonalIllustration(note.fields,style,{apiKey,signal:abort.signal},()=>{if(!abort.signal.aborted)setStage(true);});
+      const image = await generatePersonalIllustration(fields,style,{apiKey,signal:abort.signal},()=>{if(!abort.signal.aborted)setStage(true);});
       if (!abort.signal.aborted) setResult({id:randomUUID(),version:note.version,image,preview:imageDataUrl(image.bytes,image.mime || "image/png")});
     } catch (e) {
       if (!abort.signal.aborted) setError(imageErrorMessage(e));
@@ -56,7 +58,7 @@ export function PersonalImagePanel({ note, onSaved }: { note: Note; onSaved(): v
   async function save() {
     if (!result || applying.current) return;
     applying.current=true;setSaving(true);setError("");
-    try {await personalClient().collection.attachIllustration(note.id,result.version,result.id,result.image);setResult(null);onSaved();}
+    try {await personalClient().collection.attachIllustration(note.id,result.version,result.id,result.image,senseIndex);setResult(null);onSaved();}
     catch {setError("personal_image_save_failed");}
     finally {applying.current=false;setSaving(false);}
   }
@@ -75,6 +77,7 @@ export function PersonalImagePanel({ note, onSaved }: { note: Note; onSaved(): v
   return <Panel>
     <AppText variant="heading">{t("personal_image_title")}</AppText>
     <AppText muted>{t(movie ? "personal_image_movie_help" : "personal_image_help")}</AppText>
+    {note.meanings?.length ? <><AppText>{fields.meaning_ru}</AppText><AppText muted>{fields.sentence}</AppText></> : null}
     {existing && existingMime ? <PrivateImage asset={{type:"image",asset_id:existing.id,mime_type:existingMime}}/> : null}
     {!movie ? <>
       <FormField label={t("image_style")} hint={t("personal_image_style_hint")} placeholder={t("personal_image_style_example")}

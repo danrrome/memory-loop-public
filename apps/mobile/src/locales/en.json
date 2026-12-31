@@ -41,6 +41,7 @@
   "typing_hints_help": "Type every hinted letter too. Subdecks inherit this setting.",
   "score_good": "Difficult",
   "score_easy": "Easy",
+  "sense_image": "Illustration for this meaning",
   "sense_label": "Meaning",
   "sense_add": "Add meaning",
   "sense_help": "Use the exact headword in a sentence and provide a distinct translation.",
