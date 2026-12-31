@@ -12,6 +12,7 @@ import type { ReviewBody, ReviewReceipt } from "../study/review-action";
 import type { PortablePresentationAsset } from "../../../../src/product/presentation-core.mjs";
 import { reviewOptions, reviewPlan } from "./automaticity";
 import { dateKey, freshMemory, nextDay, type Memory } from "./scheduler";
+import { imageField, meaningImage } from "./meaning-images";
 import { localPresentation, localTyping, normalizeAnswer, plain } from "./presentation";
 import { reverseClueLeaks, validateVocabularyHint } from "../../../../src/vocabulary-hint.mjs";
 import { personalQuality } from "./ai-quality";
@@ -169,7 +170,7 @@ export class LocalCollection {
   /** Only the local reviewed generator calls this method. Store immutable media
    * before publishing the new note reference, in the durable transaction queue.
    * An uncertain retry reuses its asset ID; it never buys another generation. */
-  async attachIllustration(noteId: string, version: number, assetId: string, image: PersonalIllustration): Promise<Note> {
+  async attachIllustration(noteId: string, version: number, assetId: string, image: PersonalIllustration, senseIndex?: number): Promise<Note> {
     const operation = async () => {
       await this.initialize(); requireSmallImage(image.bytes); assertIllustration(image.bytes,image.mime);
       if (!/^[a-f0-9-]{36}$/.test(assetId) || !image.style.trim() || image.style.length > 4000 ||
@@ -179,20 +180,22 @@ export class LocalCollection {
       try {
         const n = await this.note(noteId), fields = JSON.parse(n.fields);
         const previous = await this.db.getFirstAsync<{ sha256: string }>("SELECT sha256 FROM media WHERE id=?", assetId);
-        if (fields.image === tag && previous?.sha256 === hash) { await this.db.execAsync("COMMIT"); return this.noteDto(n); }
-        if (n.note_type !== "english_context" || n.version !== version || previous) fail("STALE_VERSION");
+        const field=imageField(senseIndex);
+        if(senseIndex!==undefined && !(await readSenses(this.db,n.id))[senseIndex])fail("STALE_VERSION");
+        if (meaningImage(this.noteDto(n),senseIndex)?.id === assetId && previous?.sha256 === hash) { await this.db.execAsync("COMMIT"); return this.noteDto(n); }
+        if (n.note_type !== "english_context" || n.version !== version || previous || !canIllustrate((await this.deck(String(n.deck_id))).path)) fail("STALE_VERSION");
         const stored = await this.media.write(assetId, image.bytes, image.mime || "image/png");
         if (stored && (stored.sha256 !== hash || stored.byte_size !== image.bytes.length)) fail("INVALID_RESPONSE");
         const provenance = { source: "generated", model: image.model, style: image.style, review: image.review, sources: image.sources || [] };
         await this.db.runAsync("INSERT INTO media(id,mime,file_name,sha256,byte_size,source_path,provenance) VALUES(?,?,?,?,?,?,?)",
           assetId, image.mime || "image/png", stored?.file_name ?? null, hash, image.bytes.length, assetId, JSON.stringify(provenance));
-        const refs = JSON.parse(n.media).filter((ref: {kind:string;field:string})=>!(ref.kind==="image" && ref.field==="image"));
-        refs.push({id:assetId,kind:"image",field:"image"});
+        const refs = JSON.parse(n.media).filter((ref: {kind:string;field:string})=>!(ref.kind==="image" && ref.field===field));
+        refs.push({id:assetId,kind:"image",field});
         await this.db.runAsync("UPDATE notes SET fields=?,media=?,version=version+1 WHERE id=?",
-          JSON.stringify({...fields,image:tag}), JSON.stringify(refs), n.id);
+          senseIndex===undefined ? JSON.stringify({...fields,image:tag}) : n.fields, JSON.stringify(refs), n.id);
         // Only a confirmed attachment resolves a mark. A failed save rolls
         // back both the image reference and the removal of the mark.
-        await this.db.runAsync("DELETE FROM metadata WHERE key=?", replacementKey(noteId));
+        await this.db.runAsync("DELETE FROM metadata WHERE key=?", replacementKey(noteId,senseIndex));
         await this.rememberIllustrationStyle(image.style);
         const result = this.noteDto(await this.note(noteId));
         await this.db.execAsync("COMMIT"); return result;
@@ -737,6 +740,15 @@ export class LocalCollection {
             if(file?.mime.startsWith(kind+"/"))note.editorMedia={...note.editorMedia,[kind]:{id:ref.id,mime:file.mime}};
           }
           const senses=await readSenses(this.db,n.id);
+          for(const index of senses.keys()){
+            const ref=meaningImage(note,index);
+            if(!ref)continue;
+            const file=await this.db.getFirstAsync<{mime:string}>("SELECT mime FROM media WHERE id=?",ref.id);
+            if(file?.mime.startsWith("image/")) {
+              note.editorMedia ??= {};
+              (note.editorMedia.meanings ??= {})[index]={id:ref.id,mime:file.mime};
+            }
+          }
           if(senses.length) note.meanings=senses.map(s=>({
             meaning_ru:s.ru,meaning_en:s.en,sentence:s.example,
             ...(s.reading ? {transcription:s.reading.ipa} : {}),
@@ -755,7 +767,7 @@ export class LocalCollection {
       expected(n.version, method === "DELETE" ? Number(url.searchParams.get("expected_version")) : body.expected_version);
       if (method === "DELETE") {
         await this.db.runAsync("DELETE FROM metadata WHERE key=?", senseKey(n.id));
-        await this.db.runAsync("DELETE FROM metadata WHERE key=?", replacementKey(String(n.id)));
+        await this.db.runAsync("DELETE FROM metadata WHERE key=? OR key GLOB ?", replacementKey(String(n.id)),replacementKey(String(n.id))+":*");
         await this.db.runAsync("DELETE FROM notes WHERE id=?", n.id);
         return undefined;
       }
