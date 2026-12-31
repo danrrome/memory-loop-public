@@ -1,6 +1,7 @@
 {
   "create_planning": "Preparing and checking the text and scene…",
   "create_media": "Creating the image and pronunciation…",
+  "creation_complete": "Saved to your deck",
   "create_card": "Create card",
   "create_mode": "Card type",
   "create_word": "Word or phrase",

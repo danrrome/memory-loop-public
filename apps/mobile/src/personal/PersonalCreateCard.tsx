@@ -15,6 +15,9 @@ import { readPersonalOpenAIKey } from "./openai-key";
 import { personalClient } from "./runtime";
 import { canIllustrate, prepareCreation, startCreation, type Creation, type CardMode, type CreationStage, type ReadyCard } from "./card-creation";
 
+import { CreationBar } from "./CreationBar";
+import { trackCreation } from "./creation-progress";
+
 const labels: Record<CardMode, MessageKey> = { recognition:"create_recognition", typing:"create_typing", both:"create_both" };
 const steps: Record<CreationStage, MessageKey> = {
   text:"create_planning", media:"create_media", voice:"create_speaking", picture:"personal_image_generating",
@@ -46,6 +49,8 @@ export function PersonalCreateCard({ manual }: { manual: (deckId: string, word: 
   const [word, edit] = useState(""), [style, select] = useState(""), [styles, history] = useState<string[]>([]);
   const [stage, show] = useState<CreationStage | null>(null), [error, warn] = useState<MessageKey | null>(null);
   const current = useRef<Creation | undefined>(undefined), pending = useRef<ReadyCard | undefined>(undefined);
+  const [target,setTarget]=useState(0);
+  const [saved,setSaved]=useState("");
   const lock = useRef<AbortController | null>(null), mounted = useRef(true), touched = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -63,9 +68,15 @@ export function PersonalCreateCard({ manual }: { manual: (deckId: string, word: 
   function setStyle(value: string) { touched.current = true; select(value); warn(null); }
   async function create() {
     // A synchronous lock covers a second tap before React can redraw.
-    if (lock.current || (!allowed && !pending.current)) return;
+    if (saved || lock.current || (!allowed && !pending.current)) return;
     const controller = new AbortController();
     lock.current = controller;
+    setTarget(0);
+    const mark=trackCreation(value=>{
+      if (mounted.current && lock.current===controller && !controller.signal.aborted)
+        setTarget(previous=>Math.max(previous,value));
+    });
+    mark("start");
     let step: CreationStage = "text";
     const progress = (s: CreationStage) => { step = s; if (mounted.current) show(s); };
     warn(null);
@@ -75,21 +86,21 @@ export function PersonalCreateCard({ manual }: { manual: (deckId: string, word: 
         const apiKey = await readPersonalOpenAIKey();
         if (!apiKey) throw Error("PERSONAL_KEY_REQUIRED");
         current.current = startCreation({ deckId, mode, word:word.trim(), style:style.trim() }, randomUUID, current.current);
-        const ready = await prepareCreation(current.current, {apiKey,signal:controller.signal}, progress);
+        const ready = await prepareCreation(current.current, {apiKey,signal:controller.signal,onCompleted:mark}, progress);
         if (controller.signal.aborted) throw Error("CANCELLED");
         pending.current = ready;
       }
       // An uncertain save is retried with exactly the same media and
       // receipt. It does not require a network connection or another key.
       progress("save");
+      setTarget(95);
       const note = await personalClient().collection.saveCreatedCard(pending.current);
       void decks.refresh();
-      if (mounted.current) router.replace({pathname:"/notes/[id]",params:{id:note.id}});
+      if (mounted.current) { setSaved(note.id); setTarget(100); }
     } catch (e) {
-      if (mounted.current) warn(failure(e,step));
+      if (mounted.current) { show(null); warn(failure(e,step)); }
     } finally {
       lock.current = null;
-      if (mounted.current) show(null);
     }
   }
   return <Screen compact bottomInset title={t("create_card")}>
@@ -123,8 +134,10 @@ export function PersonalCreateCard({ manual }: { manual: (deckId: string, word: 
     {error ? <AppText accessibilityRole="alert">{t(error)}</AppText> : null}
     {error === "personal_ai_key_required" || error === "personal_ai_key_rejected" ?
       <AppButton secondary label={t("personal_ai_settings")} onPress={()=>router.push("/settings/openai")}/> : null}
-    <AppButton label={t(stage ? steps[stage] : pending.current ? "retry_save_5f573a" : "create_action")}
-      disabled={busy || (!allowed && !pending.current)} loading={busy} onPress={()=>void create()}/>
+    {stage ? <CreationBar target={target} label={t(steps[stage])}
+      finish={()=>{ if(saved && mounted.current) router.replace({pathname:"/notes/[id]",params:{id:saved}}); }}/>
+      : <AppButton label={t(pending.current ? "retry_save_5f573a" : "create_action")}
+        disabled={!allowed && !pending.current} onPress={()=>void create()}/>}
     {busy && stage !== "save" ? <AppButton secondary label={t("personal_ai_cancel")} onPress={()=>lock.current?.abort()}/> : null}
     {!fixed ? <Pressable accessibilityRole="button" onPress={()=>manual(deckId,word)}
       style={{minHeight:44,justifyContent:"center",alignItems:"center"}}>
