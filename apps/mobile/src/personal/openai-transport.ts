@@ -3,6 +3,7 @@
  * filesystem shim is shipped to Android. Retries are always explicit. */
 export type PersonalProviderOptions = {
   apiKey: string;
+  onCompleted?: (event:string)=>void;
   signal?: AbortSignal;
   fetch?: typeof fetch;
 };
@@ -59,6 +60,8 @@ export function createPersonalOpenAIClient(options: PersonalProviderOptions) {
       const outputText = output.flatMap((item: { content?: unknown[] }) => Array.isArray(item.content) ? item.content : [])
         .filter((item: any) => item?.type === "output_text" && typeof item.text === "string")
         .map((item: any) => item.text).join("");
+      const event = (body.text as {format?:{name?:string}} | undefined)?.format?.name;
+      if (result.status==="completed" && outputText && event) options.onCompleted?.(event);
       return { ...result, output_text: outputText };
     } catch (error) {
       if (error instanceof PersonalProviderError) throw error;

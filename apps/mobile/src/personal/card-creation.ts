@@ -58,6 +58,13 @@ export async function prepareCreation(job: Creation, provider: PersonalProviderO
     job.suggestion = suggestion;
   }
   const fields = job.suggestion.canonical;
+  const mark = provider.onCompleted;
+  // Completed parts are reused when the form retries a failed request.
+  mark?.("memory_loop_target_context");
+  mark?.("memory_loop_independent_review");
+  if (scene.plan || job.image) { mark?.("vocabulary_style_reference"); mark?.("vocabulary_image_plan_review"); }
+  if (job.audio) mark?.("speech");
+  if (job.image) { mark?.("render"); mark?.("inspected"); }
   active();
   if (scene.error) {
     progress("picture");
@@ -80,9 +87,9 @@ export async function prepareCreation(job: Creation, provider: PersonalProviderO
     if (!job.audio || !job.image) progress(!job.image && !job.audio ? "media" : !job.image ? "picture" : "voice");
     const [speech, art] = await Promise.allSettled([
       job.audio ? undefined : speakHeadword(plain(fields.word),plain(fields.transcription),options)
-        .then(bytes=>{ job.audio=bytes; }).catch(guard),
-      job.image ? undefined : generatePersonalIllustration(fields,job.input.style,options,()=>progress("review"),scene)
-        .then(picture=>{ job.image=picture; }).catch(guard),
+        .then(bytes=>{ job.audio=bytes; mark?.("speech"); }).catch(guard),
+      job.image ? undefined : generatePersonalIllustration(fields,job.input.style,options,()=>{ mark?.("render"); progress("review"); },scene)
+        .then(picture=>{ job.image=picture; mark?.("inspected"); if (!job.audio) progress("voice"); }).catch(guard),
     ]);
     if (speech.status === "rejected" && speech.reason?.message !== "CANCELLED") { progress("voice"); throw speech.reason; }
     if (art.status === "rejected") { progress("picture"); throw art.reason; }
