@@ -220,7 +220,7 @@ export class LocalCollection {
 
   // This entry point is local only. Public note requests cannot supply a
   // review marker or claim an arbitrary local file as generated content.
-  saveCreatedCard(job: ReadyCard): Promise<Note> {
+  saveCreatedCard(job: ReadyCard, edits: Record<string,string> = {}): Promise<Note> {
     return this.transaction(async () => {
       const { id: key, audioId, imageId, suggestion, input, audio, image } = job;
       const ids = [key, audioId, imageId];
@@ -229,10 +229,14 @@ export class LocalCollection {
           !image.style || image.style !== input.style.trim() || image.style.length > 4000 ||
           ![image.review?.depicts_meaning,image.review?.follows_style,image.review?.no_written_answer].every(v=>v===true)) fail();
       checkStudyText(suggestion);
+      // Manual edits are distinct from the original AI approval. Never
+      // accept media, metadata or an approval stamp in the field patch.
+      if (Object.keys(edits).some(k=>!editableKeys("english_context").includes(k))) fail();
+      const changed=Object.keys(edits).length>0;
       assertIllustration(image.bytes, image.mime);
       assertPronunciation(audio);
       const pictureHash = bytesToHex(sha256(image.bytes)), soundHash = bytesToHex(sha256(audio));
-      const fingerprint = bytesToHex(sha256(utf8ToBytes(JSON.stringify([input, suggestion.canonical, imageId, audioId, pictureHash, soundHash]))));
+      const fingerprint = bytesToHex(sha256(utf8ToBytes(JSON.stringify([input, suggestion.canonical, imageId, audioId, pictureHash, soundHash, edits]))));
       const receiptKey = "created-card:" + key;
       const receipt = await this.db.getFirstAsync<{fingerprint:string;value:string}>("SELECT fingerprint,value FROM receipts WHERE key=?", receiptKey);
       if (receipt) {
@@ -242,8 +246,9 @@ export class LocalCollection {
       if (!canIllustrate((await this.deck(input.deckId)).path)) return fail();
       const { fields_json, ...approved } = suggestion.canonical;
       const voice = { provider: "OpenAI", model: voiceModel, voice: voiceName, accent: "British RP", synthetic: true, status: "found" };
-      const fields = this.fields({ ...approved, HintEN: plain(approved.hint_en),
+      const fields = this.fields({ ...approved, HintEN: plain(approved.hint_en), ...edits,
         image: '<img src="' + imageId + '">', audio: "[sound:" + audioId + "]", audio_meta: JSON.stringify(voice) });
+      if (!plain(fields.meaning_ru).trim() || !plain(fields.meaning_en).trim() || !localTyping(fields).promptHtml) fail();
       // Write and verify both immutable files before the folder journal
       // publishes any reference. A retry uses the same IDs and checksums.
       const store = async (asset: string, bytes: Uint8Array, mime: string, hash: string, metadata: object) => {
@@ -256,7 +261,7 @@ export class LocalCollection {
       await store(audioId, audio, "audio/wav", soundHash, voice);
       const note = await this.insertEnglish(input.deckId, fields,
         [{id:imageId,kind:"image",field:"image"},{id:audioId,kind:"audio",field:"audio"}],
-        { _source_fields_json: fields_json }, this.clock(), input.mode);
+        changed ? {} : { _source_fields_json: fields_json }, this.clock(), input.mode);
       await this.rememberIllustrationStyle(image.style);
       await this.db.runAsync("INSERT INTO receipts(key,fingerprint,value) VALUES(?,?,?)", receiptKey, fingerprint, note.id);
       return note;
@@ -713,7 +718,23 @@ export class LocalCollection {
       if (noteMatch[2]) return this.browser(new URL(`https://local.invalid/cards?note_id=${n.id}`));
       if (method === "GET") {
         const editing=url.searchParams.get("study_card_id");
-        if(!editing)return this.noteDto(n);
+        if(!editing){
+          const note=this.noteDto(n);
+          // Resolve only the main picture and word recording, never a
+          // sentence clip or a different meaning's pronunciation.
+          for (const kind of ["image","audio"] as const) {
+            const ref=note.media.find(m=>m.kind===kind && note.fields[kind]?.includes(m.id));
+            if(!ref)continue;
+            const file=await this.db.getFirstAsync<{mime:string}>("SELECT mime FROM media WHERE id=?",ref.id);
+            if(file?.mime.startsWith(kind+"/"))note.editorMedia={...note.editorMedia,[kind]:{id:ref.id,mime:file.mime}};
+          }
+          const senses=await readSenses(this.db,n.id);
+          if(senses.length) note.meanings=senses.map(s=>({
+            meaning_ru:s.ru,meaning_en:s.en,sentence:s.example,
+            ...(s.reading ? {transcription:s.reading.ipa} : {}),
+          }));
+          return note;
+        }
         const row=await this.card(id(editing));
         if(row.note_id!==n.id)fail("NOT_FOUND");
         if(row.ord<firstSenseOrd)return this.noteDto(n);
@@ -781,6 +802,29 @@ export class LocalCollection {
         return this.presentation(card);
       }
       const fields = body.fields ? this.fields(body.fields, JSON.parse(n.fields)) : JSON.parse(n.fields);
+      // Patch all meanings in the same version-checked transaction. Keep
+      // their order, audio IDs, learning rows and histories intact.
+      if(body.meanings!==undefined){
+        const senses=await readSenses(this.db,n.id);
+        if(!Array.isArray(body.meanings)||body.meanings.length!==senses.length)fail();
+        for(const [index,old] of senses.entries()){
+          const edit=body.meanings[index];
+          if(!edit || typeof edit!=="object" || Array.isArray(edit) ||
+            Object.keys(edit).some(k=>!["meaning_ru","meaning_en","sentence","transcription"].includes(k)
+              || typeof edit[k]!=="string" || edit[k].length>16384))fail();
+          if(!Object.keys(edit).length && !body.fields?.word)continue;
+          const ru=plain(edit.meaning_ru??old.ru),example=plain(edit.sentence??old.example);
+          if(!ru.trim() || reverseClueLeaks(plain(fields.word),ru).length || !usableExample(example,plain(fields.word)))fail();
+          const unit={...old,ru,example,en:plain(edit.meaning_en??old.en)};
+          if(edit.transcription!==undefined){
+            const ipa=plain(edit.transcription).trim();
+            if(!unit.reading || !ipa || ipa.length>180)return fail();
+            unit.reading={...unit.reading,ipa};
+          }
+          senses[index]=unit;
+        }
+        await this.db.runAsync("UPDATE metadata SET value=? WHERE key=?",JSON.stringify(senses),senseKey(n.id));
+      }
       const deckId = body.deck_id === undefined ? String(n.deck_id) : id(body.deck_id);
       await this.deck(deckId);
       await this.db.runAsync("UPDATE notes SET deck_id=?,fields=?,word=?,rendering=?,version=version+1 WHERE id=?", deckId, JSON.stringify(fields), plain(fields.word || fields.Expression || fields.Question), body.fields ? "{}" : n.rendering, n.id);

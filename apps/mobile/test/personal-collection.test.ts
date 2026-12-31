@@ -1128,9 +1128,17 @@ test("one word creates exactly the requested directions with verified audio, ima
       await assert.rejects(api.collection.saveCreatedCard(ready),/device full/);
       f.sql().exec("DROP TRIGGER fail_audio");
       assert.equal(size(),before);
-      const saved=await api.collection.saveCreatedCard(ready);
+      // A draft and its previews never insert an extra row before Save.
+      await assert.rejects(api.collection.saveCreatedCard(ready,{audio:"forged"}));
+      await assert.rejects(api.collection.saveCreatedCard(ready,{sentence:"A sentence without the target."}));
+      const edits: Record<string,string> = mode==="both" ? {meaning_ru:"сиять"} : {};
+      const saved=await api.collection.saveCreatedCard(ready,edits);
+      assert.equal(saved.fields.meaning_ru,edits.meaning_ru ?? original.fields.meaning_ru);
+      const meta=f.sql().prepare("SELECT rendering FROM notes WHERE id=?").get(saved.id)!;
+      assert.equal(String(meta.rendering).includes("QualityReview"),mode!=="both");
+      await assert.rejects(api.collection.saveCreatedCard(ready,{meaning_ru:"другой перевод"}));
       api=f.reopen();
-      assert.equal((await api.collection.saveCreatedCard(ready)).id,saved.id);
+      assert.equal((await api.collection.saveCreatedCard(ready,edits)).id,saved.id);
       assert.equal(size(),Number(before)+2);
       assert.deepEqual(await api.collection.download(ready.audioId,"audio/wav"),audio);
       assert.doesNotMatch(JSON.stringify(saved),/apiKey|synthetic-personal-test-only/);
@@ -1313,6 +1321,17 @@ test("only two active card types, inherited hint controls, separate meanings, un
     const front=await view(0);
     assert.ok(front.front.blocks.some(b=>b.role==="context"));
     assert.match(JSON.stringify(front.back),/правление/);
+    const word=await api.request(localOwner,"/notes/"+n.id,isNote);
+    assert.equal(word.meanings?.length,2);
+    const timings=()=>JSON.stringify(f.sql().prepare("SELECT * FROM cards ORDER BY id").all());
+    const beforeEdit=timings();
+    await write(api,"PATCH","/notes/"+n.id,isNote,{expected_version:word.version,
+      fields:{meaning_ru:"деревянная доска"},meanings:[{meaning_ru:"совет директоров"},{}]});
+    assert.match(JSON.stringify((await view(0)).back),/совет директоров/);
+    assert.match(JSON.stringify((await view(1)).front),/деревянная доска/);
+    assert.match(JSON.stringify((await view(2)).front),/совет директоров/);
+    assert.match(JSON.stringify((await view(3)).front),/садиться в транспорт/);
+    assert.equal(timings(),beforeEdit);
     assert.equal((await view(1)).typing?.hints,true);
     const r=await write(api,"PATCH","/decks/"+parent.id,isDeck,{expected_version:parent.version,typing_hints:false});
     assert.equal((await view(1)).typing?.hints,false);
