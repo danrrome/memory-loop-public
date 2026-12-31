@@ -984,6 +984,48 @@ test("Personal statistics uses the study timezone across midnight and DST, with 
 const imageFixture = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII=";
 const approvedImage = () => ({bytes:decodeIllustration(imageFixture),model:"gpt-image-2.6-flare",style:"Naruto anime, warm colors",review:{depicts_meaning:true as const,follows_style:true as const,no_written_answer:true as const}});
 
+test("pictures follow individual meanings after reopen, including flags and independent replacement",async()=>{
+  const f=fixture(), api=f.open();
+  try {
+    const d=await deck(api), entry=await write(api,"POST","/notes",isNote,{
+      deck_id:d.id,note_type:"english_context",fields:{word:"explosion",meaning_ru:"взрыв",sentence:"An explosion shakes the valley."}});
+    const first=randomUUID(), second=randomUUID(), third=randomUUID();
+    const saved=await api.collection.attachIllustration(entry.id,entry.version,first,approvedImage());
+    await write(api,"PATCH","/notes/"+entry.id,isNote,{expected_version:saved.version,
+      add_meaning:{ru:"резкий рост",example:"We see an explosion in demand this winter."}});
+    const list=await api.request(localOwner,"/notes/"+entry.id+"/cards",isCardPage);
+    const current=await api.request(localOwner,"/notes/"+entry.id,isNote);
+    const show=(client:typeof api,i:number)=>client.request(localOwner,"/cards/"+list.items[i].id+"/presentation",isPresentation);
+    const contains=(side:unknown,id:string)=>JSON.stringify(side).includes(id);
+    assert.equal(list.items.length,3);
+    assert.ok(!contains(await show(api,2),first));
+    const rows=()=>f.sql().prepare("SELECT * FROM cards ORDER BY id").all();
+    const before=rows();
+    await assert.rejects(api.collection.attachIllustration(entry.id,current.version,second,approvedImage(),1));
+    const updated=await api.collection.attachIllustration(entry.id,current.version,second,approvedImage(),0);
+    assert.equal((await api.collection.attachIllustration(entry.id,current.version,second,approvedImage(),0)).version,updated.version);
+    const reopened=f.reopen();
+    const recognition=await show(reopened,0), primary=await show(reopened,1), extra=await show(reopened,2);
+    assert.ok(contains(recognition.front,first)&&!contains(recognition.front,second));
+    assert.ok(contains(recognition.back,first)&&contains(recognition.back,second));
+    assert.ok(contains(primary.front,first)&&!contains(primary,second));
+    assert.ok(contains(extra.front,second)&&contains(extra.back,second)&&!contains(extra,first));
+    const editor=await reopened.request(localOwner,"/notes/"+entry.id,isNote);
+    assert.equal(editor.editorMedia?.meanings?.[0].id,second);
+    assert.equal(await reopened.collection.imageMark(list.items[2].id,first),null);
+    await reopened.collection.setImageMark(entry.id,first,true);
+    await reopened.collection.setImageMark(entry.id,second,true);
+    const flags=await reopened.collection.imageReplacements();
+    assert.equal(flags.length,2);
+    assert.match(flags.find(x=>x.senseIndex===0)!.sentence,/demand/);
+    await reopened.collection.attachIllustration(entry.id,updated.version,third,approvedImage(),0);
+    assert.deepEqual((await reopened.collection.imageReplacements()).map(x=>x.assetId),[first]);
+    assert.ok(contains(await show(reopened,2),third)&&!contains(await show(reopened,2),second));
+    assert.ok(contains(await show(reopened,1),first));
+    assert.deepEqual(rows(),before);
+  } finally {f.close();}
+});
+
 test("one offline mark follows both active cards without changing a pending grade, history or media", async () => {
   const f = fixture(), api = f.open(), original = globalThis.fetch;
   try {
