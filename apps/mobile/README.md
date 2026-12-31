@@ -6,6 +6,16 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
+## Personal 0.6.25 · Added a shared card editor before saving
+
+When generation reaches 100%, the editor opens with the picture, recording and editable text. Review the fields, change anything you need and tap **Save**. The green bar means the draft is ready. The selected cards enter your deck only when you save. Keep the editor open until then. Leaving without saving discards the draft. Editing the text does not regenerate paid media.
+
+Tap a saved card to open the same editor. Recognition and Typing share one set of fields and keep separate schedules. Distinct meanings have their own translation, definition, example and any alternate transcription. **Actions** opens the tools for existing cards, including moving a word or replacing an image.
+
+Install over your current Personal app and keep the same collection folder.
+
+Checked a generated draft with previously recorded test data in a 390-pixel browser. Verified that the collection stayed empty before Save, then reopened both cards with the edited translation. Automated tests covered single and paired directions, separate meanings, unchanged schedules and safe save retries. No new paid generation was used.
+
 ## Personal 0.6.24 · Added a smooth progress bar for card creation
 
 After you tap **Generate with AI**, the form shows the current step and a percentage. The bar advances as text, reference checks, audio and artwork finish. The percentage reflects completed steps, so it can pause while a request is running.

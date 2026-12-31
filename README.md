@@ -4,7 +4,7 @@
 
 A vocabulary study app for keeping words in context. Build your collection, practise recognition and typing and let the review schedule follow your answers.
 
-**Android Personal 0.6.24 · Under active development**
+**Android Personal 0.6.25 · Under active development**
 
 ## Screenshots from Personal 0.6.2
 
@@ -27,7 +27,7 @@ The cloze example shows a retired card type. Unedited captures from Memory Loop 
 
 ## Install Personal
 
-Download [Memory Loop Personal 0.6.24](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.24/MemoryLoop-0.6.24-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.24) and install it on Android 7 or later.
+Download [Memory Loop Personal 0.6.25](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.25/MemoryLoop-0.6.25-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.25) and install it on Android 7 or later.
 
 Choose a local collection folder when first opening the app. Create a deck, add a note and start studying. Personal does not require a REImproved server account. Keep an independent backup of the complete collection folder, including its media; deleting the folder deletes that collection.
 
@@ -37,21 +37,21 @@ Install a compatible signed update over an earlier Personal version to keep your
 
 1. Open **Profile**, choose **OpenAI key**, enter your key and save it.
 2. Select **Create card**, choose a deck and pick the study direction.
-3. Enter a word and a style, then select **Generate with AI**. For an original quote or a screenshot, use **Fill in manually**.
+3. Enter a word and a style, then select **Generate with AI**. Review the result and tap **Save**. For an original quote or a screenshot, use **Fill in manually**.
 
 The key is stored in the device's secure store, outside the collection, exports and packaged application. Reenter it after reinstalling. Remove it through the same settings screen when you no longer want to use it.
 
 Requests go directly to OpenAI, require internet access and are billed to your OpenAI account. The application supplies its model, instructions and independent quality review; you do not need to configure a server address or write prompts. No provider key is distributed with this repository. Manual entry and local study remain available without a key or internet connection.
 
-## Personal 0.6.24 · Added a smooth progress bar for card creation
+## Personal 0.6.25 · Added a shared card editor before saving
 
-After you tap **Generate with AI**, the form shows the current step and a percentage. The bar advances as text, reference checks, audio and artwork finish. The percentage reflects completed steps, so it can pause while a request is running.
+When generation reaches 100%, the editor opens with the picture, recording and editable text. Review the fields, change anything you need and tap **Save**. The green bar means the draft is ready. The selected cards enter your deck only when you save. Keep the editor open until then. Leaving without saving discards the draft. Editing the text does not regenerate paid media.
 
-The bar stays blue until the local save succeeds. At 100% it turns green and briefly shows **Saved to your deck** before opening the note. An error or cancellation cannot trigger the success state. The app still checks the scene before requesting an image.
+Tap a saved card to open the same editor. Recognition and Typing share one set of fields and keep separate schedules. Distinct meanings have their own translation, definition, example and any alternate transcription. **Actions** opens the tools for existing cards, including moving a word or replacing an image.
 
-Install over your existing Personal app and keep the same collection folder.
+Install over your current Personal app and keep the same collection folder.
 
-Checked parallel completion, repeated events and delayed animation frames. A 390-pixel browser test using simulated progress events and an isolated collection recorded 97 progress values. The largest step was two percentage points. The test reused previously generated media and made no paid requests.
+Checked a generated draft with previously recorded test data in a 390-pixel browser. Verified that the collection stayed empty before Save, then reopened both cards with the edited translation. Automated tests covered single and paired directions, separate meanings, unchanged schedules and safe save retries. No new paid generation was used.
 
 ## Creating cards from a word
 
@@ -81,7 +81,7 @@ Typing keeps the sound and transcription hidden until the answer. The answer and
 
 ## Study modes and typing hints
 
-Recognition shows the word, example and available media, with selected meanings on the back. Typing asks for the full headword or phrase from a Russian meaning and a sentence gap. Each additional meaning you add gets its own review history. Use **Add meaning** on the note to include a distinct sense with its own example.
+Recognition shows the word, example and available media, with selected meanings on the back. Typing asks for the full headword or phrase from a Russian meaning and a sentence gap. Each additional meaning you add gets its own review history. Use **Add meaning** under **Actions** to include a distinct sense with its own example.
 
 Faded initials are visual hints. Type them yourself. Answers with 1 to 3 letters show no hints, 4 to 6 show one, 7 to 9 show two and longer answers show three. Spaces and punctuation do not count. Turn hints off in the profile for all decks, or choose a setting for a deck and its children. In separated expressions, the intervening words stay visible.
 
@@ -141,7 +141,7 @@ Public references are checked before rendering. Source links appear beside the p
 
 Planning allows one semantic correction. Provider failures do not trigger automatic retries. Planning, source searches and reviews add provider requests, time and cost. Live-provider generation through this version remains unverified.
 
-Save an English note with its meaning, then open its details. Enter a style in the Illustration panel, such as Naruto anime with expressive linework and warm colors. Choose Generate illustration, inspect the preview and confirm Save illustration to word. Requests go directly to OpenAI and use your provider balance. The app independently checks the image meaning and requested style before offering the preview.
+Open a saved card and choose **Actions**. Enter a style in the Illustration panel, such as Naruto anime with expressive linework and warm colors. Choose Generate illustration, inspect the preview and confirm Save illustration to word. Requests go directly to OpenAI and use your provider balance. The app independently checks the image meaning and requested style before offering the preview.
 
 Choose **Save style** to remember a description without generating an image. Tap a recently saved style to select it again. Personal keeps the last eight unique styles in the local collection, including the selected style between launches. Saving or choosing a style works offline and makes no provider request. Older collections keep their previous single-style preference.
 
@@ -155,7 +155,7 @@ Older Personal collections did not retain note creation dates. Those notes remai
 
 ## Current scope
 
-Personal 0.6.24 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. Extension capture import is not included in this version. The optional server WordNet database is not bundled with Personal.
+Personal 0.6.25 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. Extension capture import is not included in this version. The optional server WordNet database is not bundled with Personal.
 
 This repository contains the installable Personal application and the shared modules it uses. No REImproved server, hosted account or server configuration is required. Features and compatibility continue to evolve during active development.
 
