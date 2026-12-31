@@ -6,7 +6,13 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
-## Personal 0.6.26 · Limited new card pictures to 100,000 bytes
+## Personal 0.6.27 · Linked illustrations to individual meanings
+
+Typing now shows only the picture for the meaning you are practising. If the meaning has no picture, the card leaves it out. Recognition keeps the primary picture on the front and shows additional illustrations beside their translations and examples on the back.
+
+Open a saved card and choose **Illustration for this meaning** under an additional meaning. You can generate, preview and replace its picture without changing the other meanings. Replacement flags are separate too. Installing the update does not generate paid images or change review schedules.
+
+## Picture size
 
 Personal now requests one 816 × 816 WebP illustration per generation or replacement. If the result exceeds 100,000 bytes, Android compresses the existing file locally. It never orders another illustration to meet the size limit. The same storage limit applies to uploaded pictures.
 
