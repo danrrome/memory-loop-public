@@ -1,3 +1,5 @@
+import { checkWebP, fitImage } from "./image-limit";
+import { imageDataUrl } from "./ai-assistant";
 import { decodeBytes } from "./decode-bytes";
 import { planVocabularyImage, vocabularyImageRequest, reviewVocabularyImage, type ImageReview, type ImagePlan } from "../../../../src/vocabulary-image-core.mjs";
 import { createPersonalOpenAIClient, type PersonalProviderOptions } from "./openai-transport";
@@ -31,7 +33,7 @@ export function imageRequirement(meaning: string | undefined, style: string): Me
   return null;
 }
 
-export type PersonalIllustration = { mime?: "image/png" | "image/jpeg"; bytes: Uint8Array; model: string; style: string; review: ImageReview; sources?: string[] };
+export type PersonalIllustration = { mime?: "image/png" | "image/jpeg" | "image/webp"; bytes: Uint8Array; model: string; style: string; review: ImageReview; sources?: string[] };
 // The automatic form requests a small JPEG so an image is uploaded for
 // review and downloaded only once at phone scale. Accept one frame with
 // bounded dimensions and a scan, not an arbitrary file with a JPEG suffix.
@@ -62,6 +64,7 @@ export function decodeIllustration(encoded: string, mime = "image/png"): Uint8Ar
   return bytes;
 }
 export function assertIllustration(bytes: Uint8Array, mime = "image/png") {
+  if (mime === "image/webp") return checkWebP(bytes);
   if (mime === "image/jpeg") return checkCardJpeg(bytes);
   if (mime !== "image/png") throw Error("PERSONAL_IMAGE_INVALID");
   if (bytes.length < 24 || bytes.length > 8 * 1024 * 1024 ||
@@ -84,13 +87,15 @@ export async function generatePersonalIllustration(fields: Record<string,string>
     }
     throw error;
   });
-  const request = vocabularyImageRequest(fields, style, plan, !!card);
+  // Creation and replacement both ask for one compact image up front.
+  // The same bytes used in the final visual review enter the collection.
+  const request = vocabularyImageRequest(fields, style, plan, true);
   const response = await client.images.generate(request);
-  const mime = request.output_format === "jpeg" ? "image/jpeg" : "image/png";
-  const bytes = decodeIllustration(response.data[0].b64_json, mime);
+  const original = decodeIllustration(response.data[0].b64_json, "image/webp");
+  const {bytes,mime} = await fitImage(original,"image/webp");
   if (provider.signal?.aborted) throw Error("CANCELLED");
   onReview?.();
-  const review = await reviewVocabularyImage(client, fields, style.trim(), "data:" + mime + ";base64," + response.data[0].b64_json, provider.signal, undefined, plan);
+  const review = await reviewVocabularyImage(client, fields, style.trim(), imageDataUrl(bytes,mime), provider.signal, undefined, plan);
   if (provider.signal?.aborted) throw Error("CANCELLED");
   return { bytes, mime, model: request.model, style: style.trim(), review, sources: plan.source_urls };
 }

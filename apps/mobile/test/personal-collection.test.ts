@@ -1071,8 +1071,8 @@ test("Personal image generation plans and reviews the scene before rendering, wi
     calls++;assert.match(String(url),/^https:\/\/api\.openai\.com\/v1\/(images\/generations|responses)$/);assert.equal(options?.redirect,"error");
     const body=JSON.parse(String(options?.body));assert.doesNotMatch(JSON.stringify(body),/sk-test-only/);
     if(String(url).endsWith("generations")){renders++;assert.equal(body.n,1);
-      assert.deepEqual([body.model,body.size,body.quality,body.output_format],["gpt-image-2.6-flare","1024x1024","low","png"]);
-      assert.match(body.prompt,/Naruto/);return Response.json({data:[{b64_json:imageFixture}]});}
+      assert.deepEqual([body.model,body.size,body.quality,body.output_format],["gpt-image-2.6-flare","816x816","low","webp"]);
+      assert.equal(body.output_compression,35);assert.match(body.prompt,/Naruto/);return Response.json({data:[{b64_json:"UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoCAAIAAoBCJaQAA3AA/vnQQAA="}]});}
     const value=body.text.format.name==='vocabulary_image_plan'
       ? {exact_sense:'A fence of wooden stakes',reference_kind:'public_world',alternatives:['A close view of a timber palisade','Workers placing wooden stakes'],selection_reason:'Wooden stakes directly show the meaning.',scene:'A palisade of tall wooden stakes surrounding the village',setting:'Naruto village, a plausible fence',avoid:['Answer labels'],source_urls:['https://example.org/palisade']}
       : body.text.format.name==='vocabulary_image_plan_review'
@@ -1080,7 +1080,7 @@ test("Personal image generation plans and reviews the scene before rendering, wi
         : {depicts_meaning:true,follows_style:true,no_written_answer:true,matches_plan:true,matches_participants:true,matches_event:!rejectVision,fits_roles:true,consistent_setting:true};
     return Response.json({status:'completed',output:[{type:'web_search_call',action:{sources:[{url:'https://example.org/palisade'}]}},{type:'message',content:[{type:'output_text',text:JSON.stringify(value)}]}]});
   };
-  const result=await generatePersonalIllustration(fields,"Naruto anime",{apiKey:"sk-test-only-not-a-real-credential",fetch:provider});assert.equal(calls,4);assert.equal(renders,1);assert.equal(result.bytes.length,68);
+  const result=await generatePersonalIllustration(fields,"Naruto anime",{apiKey:"sk-test-only-not-a-real-credential",fetch:provider});assert.equal(calls,4);assert.equal(renders,1);assert.equal(result.bytes.length,44);assert.equal(result.mime,"image/webp");
   calls=0;
   await assert.rejects(generatePersonalIllustration(fields,"Naruto",{apiKey:"synthetic",fetch:async()=>{calls++;return Response.json({error:{code:"insufficient_quota",message:"never surface this raw text"}},{status:429});}}),/insufficient_quota/);assert.equal(calls,1);
   rejectVision=true;

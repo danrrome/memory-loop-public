@@ -26,6 +26,7 @@ import { activeCard, activeEvent, activeDeck, isTyping, firstSenseOrd, reservedP
 import { markStudyStarted, planRollback, applyRollback, type RollbackState } from "./schedule-rollback";
 import { lastReviewId, readUndoPoint, rememberGrade, restoreGrade } from "./review-undo";
 import { messages } from "../locales/messages";
+import { fitImage, requireSmallImage } from "./image-limit";
 import { assertIllustration, type PersonalIllustration } from "./image-generation";
 import { imageMarkForCard, listImageReplacements, replacementKey, writeImageMark } from "./image-replacements";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -170,7 +171,7 @@ export class LocalCollection {
    * An uncertain retry reuses its asset ID; it never buys another generation. */
   async attachIllustration(noteId: string, version: number, assetId: string, image: PersonalIllustration): Promise<Note> {
     const operation = async () => {
-      await this.initialize(); assertIllustration(image.bytes);
+      await this.initialize(); requireSmallImage(image.bytes); assertIllustration(image.bytes,image.mime);
       if (!/^[a-f0-9-]{36}$/.test(assetId) || !image.style.trim() || image.style.length > 4000 ||
           ![image.review?.depicts_meaning,image.review?.follows_style,image.review?.no_written_answer].every(v=>v===true)) fail();
       const hash = bytesToHex(sha256(image.bytes)), tag = `<img src="${assetId}">`;
@@ -180,11 +181,11 @@ export class LocalCollection {
         const previous = await this.db.getFirstAsync<{ sha256: string }>("SELECT sha256 FROM media WHERE id=?", assetId);
         if (fields.image === tag && previous?.sha256 === hash) { await this.db.execAsync("COMMIT"); return this.noteDto(n); }
         if (n.note_type !== "english_context" || n.version !== version || previous) fail("STALE_VERSION");
-        const stored = await this.media.write(assetId, image.bytes, "image/png");
+        const stored = await this.media.write(assetId, image.bytes, image.mime || "image/png");
         if (stored && (stored.sha256 !== hash || stored.byte_size !== image.bytes.length)) fail("INVALID_RESPONSE");
         const provenance = { source: "generated", model: image.model, style: image.style, review: image.review, sources: image.sources || [] };
         await this.db.runAsync("INSERT INTO media(id,mime,file_name,sha256,byte_size,source_path,provenance) VALUES(?,?,?,?,?,?,?)",
-          assetId, "image/png", stored?.file_name ?? null, hash, image.bytes.length, assetId, JSON.stringify(provenance));
+          assetId, image.mime || "image/png", stored?.file_name ?? null, hash, image.bytes.length, assetId, JSON.stringify(provenance));
         const refs = JSON.parse(n.media).filter((ref: {kind:string;field:string})=>!(ref.kind==="image" && ref.field==="image"));
         refs.push({id:assetId,kind:"image",field:"image"});
         await this.db.runAsync("UPDATE notes SET fields=?,media=?,version=version+1 WHERE id=?",
@@ -233,6 +234,7 @@ export class LocalCollection {
       // accept media, metadata or an approval stamp in the field patch.
       if (Object.keys(edits).some(k=>!editableKeys("english_context").includes(k))) fail();
       const changed=Object.keys(edits).length>0;
+      requireSmallImage(image.bytes);
       assertIllustration(image.bytes, image.mime);
       assertPronunciation(audio);
       const pictureHash = bytesToHex(sha256(image.bytes)), soundHash = bytesToHex(sha256(audio));
@@ -289,6 +291,11 @@ export class LocalCollection {
   async request(path: string, intent?: MutationIntent, upload?: { bytes: Uint8Array; mime: string }): Promise<unknown> {
     const operation = async () => {
       await this.initialize();
+      // Compress before building the local retry receipt. Retries compare
+      // the identical stored representation, never an oversized source.
+      if (path==="/media" && intent?.method==="POST" && upload?.mime.startsWith("image/")) {
+        upload=await fitImage(upload.bytes,upload.mime);
+      }
       const url = new URL(path, "https://local.invalid");
       if (!path.startsWith("/") || url.origin !== "https://local.invalid" || path.includes("..") || url.hash) fail();
       const at = this.clock();
@@ -306,7 +313,8 @@ export class LocalCollection {
             if (result.undone) fail("STALE_VERSION");
             if (upload) {
               const bytes = await this.media.read(intent.key);
-              if (bytes.length !== upload.bytes.length || bytes.some((b, i) => b !== upload.bytes[i])) fail("IDEMPOTENCY_CONFLICT");
+              const expected=upload.bytes;
+              if (bytes.length !== expected.length || bytes.some((b, i) => b !== expected[i])) fail("IDEMPOTENCY_CONFLICT");
             }
             await this.db.execAsync("COMMIT");
             return result.deleted ? undefined : url.pathname === "/reviews" ? { ...result.data, replayed: true } : result.data;

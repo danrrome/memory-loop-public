@@ -48,7 +48,7 @@ export function PersonalImagePanel({ note, onSaved }: { note: Note; onSaved(): v
     try {
       const apiKey = await readPersonalOpenAIKey(); if (!apiKey) throw Error("PERSONAL_KEY_REQUIRED");
       const image = await generatePersonalIllustration(note.fields,style,{apiKey,signal:abort.signal},()=>{if(!abort.signal.aborted)setStage(true);});
-      if (!abort.signal.aborted) setResult({id:randomUUID(),version:note.version,image,preview:imageDataUrl(image.bytes,"image/png")});
+      if (!abort.signal.aborted) setResult({id:randomUUID(),version:note.version,image,preview:imageDataUrl(image.bytes,image.mime || "image/png")});
     } catch (e) {
       if (!abort.signal.aborted) setError(imageErrorMessage(e));
     } finally {controller.current=null;setBusy(false);}

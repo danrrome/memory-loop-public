@@ -274,7 +274,8 @@ class AndroidLibraryFiles implements LibraryFiles {
   }
   media(): LocalMedia {
     return {
-      write: async (id, bytes) => {
+      write: async (id, bytes, mime) => {
+        if (mime.startsWith("image/") && bytes.length>100000) throw Error("PERSONAL_IMAGE_LIMIT");
         const file = this.temporary(".bin"); file.create(); file.write(bytes);
         try { return await this.mediaInfo(id, file); } finally { file.delete(); }
       },
