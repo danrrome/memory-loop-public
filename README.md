@@ -4,7 +4,7 @@
 
 A vocabulary study app for keeping words in context. Build your collection, practise recognition and typing and let the review schedule follow your answers.
 
-**Android Personal 0.6.22 · Under active development**
+**Android Personal 0.6.23 · Under active development**
 
 ## Screenshots from Personal 0.6.2
 
@@ -20,14 +20,14 @@ The cloze example shows a retired card type. Unedited captures from Memory Loop 
 - Study offline, with separate daily limits for each deck and a schedule based on your answers.
 - Recognise an English word in context or type it from a specific meaning.
 - Browse, add and edit notes while retaining their study history.
-- Use your own OpenAI key to analyse an English word or phrase, review the suggested fields and approve them before saving.
+- Generate a complete English study note with an illustration and pronunciation using your OpenAI key.
 - Reopen the same collection folder after reinstalling to restore the saved material and progress.
 - View local study statistics by day, period, deck or branch.
-- Request an illustration in your chosen style, inspect its reviewed preview and save it to a word. Live provider image generation has not yet been verified for this release.
+- Preview a replacement illustration for an existing word and decide whether to keep it.
 
 ## Install Personal
 
-Download [Memory Loop Personal 0.6.22](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.22/MemoryLoop-0.6.22-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.22) and install it on Android 7 or later.
+Download [Memory Loop Personal 0.6.23](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.23/MemoryLoop-0.6.23-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.23) and install it on Android 7 or later.
 
 Choose a local collection folder when first opening the app. Create a deck, add a note and start studying. Personal does not require a REImproved server account. Keep an independent backup of the complete collection folder, including its media; deleting the folder deletes that collection.
 
@@ -36,20 +36,30 @@ Install a compatible signed update over an earlier Personal version to keep your
 ## Use your own OpenAI key
 
 1. Open **Profile**, choose **OpenAI key**, enter your key and save it.
-2. Open the English note form and enter a word or phrase. Add context or an image when useful.
-3. Request AI assistance. Read the suggested fields, apply the reviewed result and save the note.
+2. Select **Create card**, choose a deck and pick the study direction.
+3. Enter a word and a style, then select **Generate with AI**. For an original quote or a screenshot, use **Fill in manually**.
 
 The key is stored in the device's secure store, outside the collection, exports and packaged application. Reenter it after reinstalling. Remove it through the same settings screen when you no longer want to use it.
 
 Requests go directly to OpenAI, require internet access and are billed to your OpenAI account. The application supplies its model, instructions and independent quality review; you do not need to configure a server address or write prompts. No provider key is distributed with this repository. Manual entry and local study remain available without a key or internet connection.
 
-## Personal 0.6.22 · Highlighted example words and made undo immediate
+## Personal 0.6.23 · Added card creation from a word and an illustration style
+
+Open **Create card**, choose a deck and select **Recognition**, **Typing** or **Both**. Enter an English word or phrase and an illustration style, then tap **Generate with AI**. You can reuse a recent style.
+
+Personal prepares a Russian translation, an English definition, an example, a hint, usage notes, a British transcription, a recording and an illustration. Recognition shows the complete example. Typing hides every target part and keeps the audio and transcription for the answer. Both directions share the media and keep separate review histories.
+
+The app checks the text, pronunciation file, scene and finished picture before saving. If a check fails, the form stays open. Retry a local save without paying for another generation. Requests already sent to OpenAI can still incur charges.
+
+Generation uses your own OpenAI key and requires internet access. **Fill in manually** remains available offline. Movies keeps original frames. Install over your current Personal app and keep the same collection folder. Existing recordings and review schedules are unchanged.
+
+A live test generated both directions for “waterfall” through the Personal form at phone width. The browser test took 9.716 seconds from the button press to the local database save. The test used a server-side runner for OpenAI calls and an isolated collection. We reopened the collection, verified both files and played the recording on all three intended sides. This timing is one result. Network conditions, provider load and scene corrections can make other requests slower. No physical Android device was tested for this release.
+
+## Example highlighting and undo
 
 Recognition cards and answer sides now show the target in bold, in the same green as the transcription. In “We rely entirely on evidence”, only **rely** and **on** turn green. Typing still hides both parts until you answer.
 
 Tap the undo arrow to return to the previous card without a spinner. You can choose a replacement grade while the app saves the undo. The app checks that the same card and note were restored before applying the correction. If storage fails, it asks you to retry.
-
-Install the update over your current Personal app and keep the same collection folder. Grading rules and review intervals are unchanged.
 
 ## Pronunciation by meaning
 
@@ -115,7 +125,7 @@ During study, tap an English illustration and choose **Flag unsuitable image**. 
 
 Flags work offline, survive collection recovery and leave the review schedule unchanged. Generating a new image requires your OpenAI key and uses your balance. Movies keeps its original frames.
 
-## Create an illustration
+## Replace or add an illustration on an existing note
 
 Memory Loop now checks who performs the action, what happens and which objects are involved. When a style refers to a fictional world, the planner looks for characters who hold the relevant roles and checks their relationships. If no established character fits, it can use an unnamed person in that role. Both the plan and the finished image must match the example. Existing cards keep their images until a replacement is saved.
 
@@ -137,7 +147,7 @@ Older Personal collections did not retain note creation dates. Those notes remai
 
 ## Current scope
 
-Personal 0.6.22 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. New speech generation and extension capture import are not included in this version. The optional server WordNet database is not bundled with Personal.
+Personal 0.6.23 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. Extension capture import is not included in this version. The optional server WordNet database is not bundled with Personal.
 
 This repository contains the installable Personal application and the shared modules it uses. No REImproved server, hosted account or server configuration is required. Features and compatibility continue to evolve during active development.
 

@@ -30,6 +30,8 @@ import { emptyDraft, createFields } from "../src/notes/draft";
 import { personalQuality } from "../src/personal/ai-quality";
 import { isStatistics, type Statistics } from "../src/statistics/types";
 import { decodeIllustration, generatePersonalIllustration } from "../src/personal/image-generation";
+import { startCreation, prepareCreation } from "../src/personal/card-creation";
+import { pronunciationWave } from "../src/personal/pronunciation-wave";
 
 // Use real SQLite and actual files, not a mocked database. All test data is
 // synthetic and stays under the project's ignored tmp directory.
@@ -980,7 +982,7 @@ test("Personal statistics uses the study timezone across midnight and DST, with 
 
 
 const imageFixture = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII=";
-const approvedImage = () => ({bytes:decodeIllustration(imageFixture),model:"gpt-image-1.5",style:"Naruto anime, warm colors",review:{depicts_meaning:true as const,follows_style:true as const,no_written_answer:true as const}});
+const approvedImage = () => ({bytes:decodeIllustration(imageFixture),model:"gpt-image-2.6-flare",style:"Naruto anime, warm colors",review:{depicts_meaning:true as const,follows_style:true as const,no_written_answer:true as const}});
 
 test("one offline mark follows both active cards without changing a pending grade, history or media", async () => {
   const f = fixture(), api = f.open(), original = globalThis.fetch;
@@ -1068,7 +1070,9 @@ test("Personal image generation plans and reviews the scene before rendering, wi
   const provider=async (url: RequestInfo | URL, options?: RequestInit) => {
     calls++;assert.match(String(url),/^https:\/\/api\.openai\.com\/v1\/(images\/generations|responses)$/);assert.equal(options?.redirect,"error");
     const body=JSON.parse(String(options?.body));assert.doesNotMatch(JSON.stringify(body),/sk-test-only/);
-    if(String(url).endsWith("generations")){renders++;assert.equal(body.n,1);assert.match(body.prompt,/Naruto/);return Response.json({data:[{b64_json:imageFixture}]});}
+    if(String(url).endsWith("generations")){renders++;assert.equal(body.n,1);
+      assert.deepEqual([body.model,body.size,body.quality,body.output_format],["gpt-image-2.6-flare","1024x1024","low","png"]);
+      assert.match(body.prompt,/Naruto/);return Response.json({data:[{b64_json:imageFixture}]});}
     const value=body.text.format.name==='vocabulary_image_plan'
       ? {exact_sense:'A fence of wooden stakes',reference_kind:'public_world',alternatives:['A close view of a timber palisade','Workers placing wooden stakes'],selection_reason:'Wooden stakes directly show the meaning.',scene:'A palisade of tall wooden stakes surrounding the village',setting:'Naruto village, a plausible fence',avoid:['Answer labels'],source_urls:['https://example.org/palisade']}
       : body.text.format.name==='vocabulary_image_plan_review'
@@ -1084,6 +1088,67 @@ test("Personal image generation plans and reviews the scene before rendering, wi
   assert.equal(renders,2);
   assert.throws(()=>decodeIllustration("aHRtbA=="),/PERSONAL_IMAGE_INVALID/);
   const abort=new AbortController();calls=0;await assert.rejects(generatePersonalIllustration(fields,"Naruto",{apiKey:"synthetic",signal:abort.signal,fetch:async()=>{calls++;abort.abort();return Response.json({status:'completed'});}}),/CANCELLED/);assert.equal(calls,1);
+});
+
+
+test("one word creates exactly the requested directions with verified audio, image and independent schedules", async () => {
+  const f=fixture(), originalFetch=globalThis.fetch;
+  let api=f.open();
+  globalThis.fetch=async()=>Response.json({query:{pages:[{missing:true}]}});
+  try {
+    const d=await deck(api), movie=await deck(api,"English::Movies");
+    const mock=syntheticPersonalProvider();
+    const original=await preparePersonalSuggestion({id:randomUUID(),deck_id:d.id,draft:{...emptyDraft(),word:"glow"},studyExample:true,illustrationStyle:"Woodcut"},
+      {apiKey:"sk-synthetic-personal-test-only",fetch:async (url,args)=>{
+        const r=await mock.provider(url,args);
+        return new Response((await r.text()).replaceAll("provided","generated_example"));
+      }});
+    const context=mock.calls.find(c=>c.text.format.name==="memory_loop_target_context")!;
+    assert.match(context.instructions,/Received Pronunciation/);
+    assert.match(context.instructions,/5 to 13 words/);
+    assert.match(context.input[0].content[0].text,/Woodcut/);
+    assert.doesNotMatch(context.instructions,/Woodcut/);
+    const audio=pronunciationWave(new Uint8Array(new Int16Array(7000).fill(4000).buffer));
+    const image=approvedImage();
+    for (const mode of ["recognition","typing","both"] as const) {
+      const draft=startCreation({deckId:d.id,mode,word:"glow",style:image.style},randomUUID);
+      const ready={...draft,audio,image,suggestion:{...original,id:draft.id}};
+      const stages:string[]=[];
+      await prepareCreation(ready,{apiKey:"",fetch:async()=>{throw Error("No purchases on retry");}},stage=>stages.push(stage));
+      assert.deepEqual(stages,[]);
+      const other=startCreation({...ready.input,style:"Ink"},randomUUID,ready);
+      assert.equal(other.image,undefined);assert.equal(other.audio,audio);
+      assert.equal(startCreation({...ready.input,word:"sun"},randomUUID,ready).audio,undefined);
+      await assert.rejects(api.collection.saveCreatedCard({...ready,audio:new Uint8Array()}));
+      await assert.rejects(api.collection.saveCreatedCard({...ready,suggestion:{...original,canonical:{...original.canonical,meaning_ru:"изменено"}}}));
+      await assert.rejects(api.collection.saveCreatedCard({...ready,input:{...ready.input,deckId:movie.id},suggestion:{...original,deck_id:movie.id}}));
+      const size=()=>f.sql().prepare("SELECT COUNT(*) AS n FROM media").get()!.n;
+      const before=size();
+      f.sql().exec("CREATE TRIGGER fail_audio BEFORE INSERT ON media WHEN NEW.mime='audio/wav' BEGIN SELECT RAISE(ABORT,'device full'); END");
+      await assert.rejects(api.collection.saveCreatedCard(ready),/device full/);
+      f.sql().exec("DROP TRIGGER fail_audio");
+      assert.equal(size(),before);
+      const saved=await api.collection.saveCreatedCard(ready);
+      api=f.reopen();
+      assert.equal((await api.collection.saveCreatedCard(ready)).id,saved.id);
+      assert.equal(size(),Number(before)+2);
+      assert.deepEqual(await api.collection.download(ready.audioId,"audio/wav"),audio);
+      assert.doesNotMatch(JSON.stringify(saved),/apiKey|synthetic-personal-test-only/);
+      assert.equal(JSON.parse(saved.fields.audio_meta).voice,"marin");
+      const cards=await api.request(localOwner,"/notes/"+saved.id+"/cards",isCardPage);
+      assert.deepEqual(cards.items.map(c=>c.template_ord).sort(),mode==="both"?[1,3]:mode==="typing"?[3]:[1]);
+      for(const card of cards.items){
+        assert.equal(card.state,"new");
+        const p=await api.request(localOwner,"/cards/"+card.id+"/presentation",isPresentation);
+        assert.ok(JSON.stringify(p.front).includes(ready.imageId));
+        assert.ok(JSON.stringify(p.back).includes(ready.audioId));
+        assert.equal(JSON.stringify(p.front).includes(ready.audioId),card.template_ord===1);
+        if(card.template_ord===3)assert.ok(JSON.stringify(p.front).includes("[…]"));
+      }
+    }
+    assert.equal(f.sql().prepare("SELECT COUNT(*) n FROM notes").get()!.n,3);
+    assert.equal(f.sql().prepare("SELECT COUNT(*) n FROM events").get()!.n,0);
+  } finally { globalThis.fetch=originalFetch;f.close(); }
 });
 
 test("Personal reviewed illustration attachment is durable/idempotent and preserves all card schedules, history and previous media", async () => {

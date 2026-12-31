@@ -39,6 +39,12 @@ export function createPersonalOpenAIClient(options: PersonalProviderOptions) {
         // Never surface raw provider messages, request headers or body text.
         if (["insufficient_quota", "billing_hard_limit_reached", "credits_exhausted"].includes(code))
           throw new PersonalProviderError(code, response.status);
+        // A retired or inaccessible image model is different from a bad
+        // key or an exhausted balance. Keep raw provider details private.
+        if (path === "images/generations" && (code === "model_not_found" ||
+            (response.status === 400 && result.error?.param === "model"))) {
+          throw new PersonalProviderError("PERSONAL_IMAGE_MODEL_UNAVAILABLE", response.status);
+        }
         throw new PersonalProviderError(response.status === 401 ? "PERSONAL_KEY_REJECTED"
           : response.status === 429 ? "RATE_LIMITED" : "PERSONAL_PROVIDER_UNAVAILABLE", response.status);
       }

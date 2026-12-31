@@ -1,3 +1,6 @@
+import { canIllustrate, checkStudyText, type CardMode, type ReadyCard } from "./card-creation";
+import { voiceModel, voiceName } from "./cloud-pronunciation";
+import { assertPronunciation } from "./pronunciation-wave";
 import type { SqlDriver, SqlValue } from "../cache/store";
 import { ProductApiFailure, type MutationIntent } from "../api/authenticated-client";
 import type { ProductProfile } from "../auth/session-api";
@@ -26,7 +29,7 @@ import { messages } from "../locales/messages";
 import { assertIllustration, type PersonalIllustration } from "./image-generation";
 import { imageMarkForCard, listImageReplacements, replacementKey, writeImageMark } from "./image-replacements";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 
 export const localOwner = "memory-loop-personal";
 export const initialProfile: ProductProfile = {
@@ -196,6 +199,70 @@ export class LocalCollection {
     };
     const next = this.tail.then(operation,operation); this.tail = next.catch(()=>{}); return next;
   }
+  // One primary meaning has one immutable pair of assets. Both directions
+  // share the note but receive separate fresh scheduling rows.
+  private async insertEnglish(deckId: string, fields: Record<string,string>, refs: unknown[],
+    rendering: object, at: Date, mode?: CardMode) {
+    await this.db.runAsync("INSERT INTO notes(deck_id,note_type,fields,word,media,rendering) VALUES(?,?,?,?,?,?)",
+      id(deckId), "english_context", JSON.stringify(fields), plain(fields.word || fields.Expression || fields.Question),
+      JSON.stringify(refs), JSON.stringify(rendering));
+    const row = await this.db.getFirstAsync<NoteRow>("SELECT * FROM notes WHERE id=last_insert_rowid()");
+    if (!row) return fail("INVALID_RESPONSE");
+    await this.db.runAsync("INSERT INTO metadata(key,value) VALUES(?,?)", "note-created:" + row.id, at.toISOString());
+    const ords = mode === "typing" ? [3] : mode === "recognition" ? [1] : [1, 3];
+    for (const ord of ords) await this.db.runAsync("INSERT INTO cards(note_id,ord,state,due,memory) VALUES(?,?,0,?,?)",
+      row.id, ord, at.toISOString(), JSON.stringify(freshMemory(at)));
+    // Only the legacy detailed editor expands extra dictionary senses.
+    // The illustrated example and voice describe the reviewed sense alone.
+    if (!mode) await appendSenses(this.db,row.id,[],selectSenses(fields),at);
+    return this.noteDto(row);
+  }
+
+  // This entry point is local only. Public note requests cannot supply a
+  // review marker or claim an arbitrary local file as generated content.
+  saveCreatedCard(job: ReadyCard): Promise<Note> {
+    return this.transaction(async () => {
+      const { id: key, audioId, imageId, suggestion, input, audio, image } = job;
+      const ids = [key, audioId, imageId];
+      if (ids.some(value => !/^[a-f0-9-]{36}$/.test(value)) || new Set(ids).size !== ids.length ||
+          input.deckId !== suggestion.deck_id || !["recognition","typing","both"].includes(input.mode) ||
+          !image.style || image.style !== input.style.trim() || image.style.length > 4000 ||
+          ![image.review?.depicts_meaning,image.review?.follows_style,image.review?.no_written_answer].every(v=>v===true)) fail();
+      checkStudyText(suggestion);
+      assertIllustration(image.bytes, image.mime);
+      assertPronunciation(audio);
+      const pictureHash = bytesToHex(sha256(image.bytes)), soundHash = bytesToHex(sha256(audio));
+      const fingerprint = bytesToHex(sha256(utf8ToBytes(JSON.stringify([input, suggestion.canonical, imageId, audioId, pictureHash, soundHash]))));
+      const receiptKey = "created-card:" + key;
+      const receipt = await this.db.getFirstAsync<{fingerprint:string;value:string}>("SELECT fingerprint,value FROM receipts WHERE key=?", receiptKey);
+      if (receipt) {
+        if (receipt.fingerprint !== fingerprint) return fail("STALE_VERSION");
+        return this.noteDto(await this.note(receipt.value));
+      }
+      if (!canIllustrate((await this.deck(input.deckId)).path)) return fail();
+      const { fields_json, ...approved } = suggestion.canonical;
+      const voice = { provider: "OpenAI", model: voiceModel, voice: voiceName, accent: "British RP", synthetic: true, status: "found" };
+      const fields = this.fields({ ...approved, HintEN: plain(approved.hint_en),
+        image: '<img src="' + imageId + '">', audio: "[sound:" + audioId + "]", audio_meta: JSON.stringify(voice) });
+      // Write and verify both immutable files before the folder journal
+      // publishes any reference. A retry uses the same IDs and checksums.
+      const store = async (asset: string, bytes: Uint8Array, mime: string, hash: string, metadata: object) => {
+        const file = await this.media.write(asset, bytes, mime);
+        if (file && (file.sha256 !== hash || file.byte_size !== bytes.length)) fail("INVALID_RESPONSE");
+        await this.db.runAsync("INSERT INTO media(id,mime,file_name,sha256,byte_size,source_path,provenance) VALUES(?,?,?,?,?,?,?)",
+          asset, mime, file?.file_name ?? null, hash, bytes.length, asset, JSON.stringify({source:"generated",...metadata}));
+      };
+      await store(imageId, image.bytes, image.mime || "image/png", pictureHash, {model:image.model, style:image.style, review:image.review, sources:image.sources || []});
+      await store(audioId, audio, "audio/wav", soundHash, voice);
+      const note = await this.insertEnglish(input.deckId, fields,
+        [{id:imageId,kind:"image",field:"image"},{id:audioId,kind:"audio",field:"audio"}],
+        { _source_fields_json: fields_json }, this.clock(), input.mode);
+      await this.rememberIllustrationStyle(image.style);
+      await this.db.runAsync("INSERT INTO receipts(key,fingerprint,value) VALUES(?,?,?)", receiptKey, fingerprint, note.id);
+      return note;
+    });
+  }
+
   async storeReviewedSuggestion(suggestion: PersonalSuggestion) {
     // This method is called by the local assistant after independent review,
     // never by the public JSON route. Only a matching stored result can be used.
@@ -638,15 +705,7 @@ export class LocalCollection {
       }
       if (!Array.isArray(refs) || refs.length > 16) fail();
       for (const ref of refs) if (!ref || !["image", "audio"].includes(ref.kind) || typeof ref.field !== "string" || !await this.db.getFirstAsync("SELECT id FROM media WHERE id=?", String(ref.id))) fail();
-      await this.db.runAsync("INSERT INTO notes(deck_id,note_type,fields,word,media,rendering) VALUES(?,?,?,?,?,?)", id(body.deck_id), body.note_type, JSON.stringify(fields), plain(fields.word || fields.Expression || fields.Question), JSON.stringify(refs), JSON.stringify(rendering));
-      const row = await this.db.getFirstAsync<NoteRow>("SELECT * FROM notes WHERE id=last_insert_rowid()");
-      // Store creation time in the already journaled metadata table. This
-      // avoids inventing old dates or changing the portable SQLite schema.
-      await this.db.runAsync("INSERT INTO metadata(key,value) VALUES(?,?)", "note-created:" + row!.id, at.toISOString());
-      const ords = [1, 3];
-      for (const ord of ords) await this.db.runAsync("INSERT INTO cards(note_id,ord,state,due,memory) VALUES(?,?,0,?,?)", row!.id, ord, at.toISOString(), JSON.stringify(freshMemory(at)));
-      await appendSenses(this.db,row!.id,[],selectSenses(fields),at);
-      return this.noteDto(row!);
+      return this.insertEnglish(body.deck_id, fields, refs, rendering, at);
     }
     const noteMatch = path.match(/^\/notes\/(\d+)(\/cards)?$/);
     if (noteMatch) {

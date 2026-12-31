@@ -16,16 +16,27 @@ import { NoteFields } from "../../src/notes/NoteFields";
 import { SuggestionPanel } from "../../src/notes/SuggestionPanel";
 import { emptyDraft, validDraft, createFields } from "../../src/notes/draft";
 import { isNote } from "../../src/notes/types";
+import { PersonalCreateCard } from "../../src/personal/PersonalCreateCard";
+
 export default function NewNote() {
+  const { job_id } = useLocalSearchParams<{ job_id?: string }>();
+  const [manual, setManual] = useState<{ deckId: string; word: string } | null>(null);
+  if (isPersonal && !job_id && !manual) {
+    return <PersonalCreateCard manual={(deckId,word) => setManual({deckId,word})}/>;
+  }
+  return <ManualNewNote initial={manual}/>;
+}
+
+function ManualNewNote({ initial }: { initial: {deckId:string;word:string} | null }) {
   const { job_id } = useLocalSearchParams<{ job_id?: string }>(),
     job = useJobs(job_id, "", !!job_id).items[0];
   const t = useMessages(),
     router = useRouter(),
     decks = useDecks(),
     mutation = useMutation(isNote),
-    [deck, setDeck] = useState(""),
+    [deck, setDeck] = useState(initial?.deckId || ""),
     [screenshot, setScreenshot] = useState<Screenshot|null>(null),
-    [draft, setDraft] = useState(emptyDraft),
+    [draft, setDraft] = useState<ReturnType<typeof emptyDraft>>(() => ({ ...emptyDraft(), word: initial?.word || "" })),
     [suggesting, setSuggesting] = useState(false),
     [reviewed, setReviewed] = useState<{id:string;draft:Record<string,string>} | null>(null);
   useEffect(() => {

@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { speakHeadword } from "../src/personal/cloud-pronunciation";
+import { assertPronunciation, leadSamples } from "../src/personal/pronunciation-wave";
+
+test("the cloud voice reads only the phrase and saves a quiet onset after a complete response", async () => {
+  let sent = "", closed = 0;
+  const socket = { send: (s:string)=>{sent=s;}, close:()=>{closed++;} } as unknown as WebSocket;
+  const event = (data:object) => socket.onmessage!({data:JSON.stringify(data)} as MessageEvent);
+  const speak = (signal?:AbortSignal) => speakHeadword("rely on","/rɪˈlaɪ ɒn/",{apiKey:"test-only",signal},()=>socket);
+  const samples = Buffer.from(new Int16Array(5500).fill(4300).buffer).toString("base64");
+  const clip = speak();
+  socket.onopen!({} as Event);
+  assert.doesNotMatch(sent,/test-only/);
+  const {response} = JSON.parse(sent);
+  assert.equal(response.input[0].content[0].text,"rely on");
+  assert.equal(response.audio.output.voice,"marin");
+  assert.match(response.instructions,/Received Pronunciation/);
+  const audio = {type:"response.output_audio.delta",delta:samples};
+  const complete = {type:"response.done",response:{status:"completed"}};
+  event(audio);event(audio);
+  event({type:"response.output_audio_transcript.done",transcript:"Rely on."});
+  event(complete);
+  const bytes = await clip;
+  assertPronunciation(bytes);
+  assert.ok(bytes.slice(44,44+2*leadSamples).every(value=>value===0));
+  assert.equal(closed,1);
+  const wrong = speak();
+  event(audio);event({type:"response.output_audio_transcript.done",transcript:"Relay on."});event(complete);
+  await assert.rejects(wrong,/INVALID_SPEECH/);
+  const partial = speak();
+  event(audio);event({type:"response.done",response:{status:"incomplete"}});
+  await assert.rejects(partial,/SPEECH_UNAVAILABLE/);
+  const cancel = new AbortController(), stopped = speak(cancel.signal);
+  cancel.abort();await assert.rejects(stopped,/CANCELLED/);
+  assert.equal(closed,4);
+});

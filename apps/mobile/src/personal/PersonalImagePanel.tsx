@@ -12,8 +12,8 @@ import { useMessages } from "../product/i18n";
 import { useDecks } from "../product/DecksProvider";
 import { readPersonalOpenAIKey } from "./openai-key";
 import { personalClient } from "./runtime";
-import { personalAiError, imageDataUrl } from "./ai-assistant";
-import { generatePersonalIllustration, type PersonalIllustration } from "./image-generation";
+import { imageDataUrl } from "./ai-assistant";
+import { generatePersonalIllustration, imageErrorMessage, imageRequirement, type PersonalIllustration } from "./image-generation";
 import type { MessageKey } from "../locales/messages";
 import { IllustrationSources } from "../notes/IllustrationSources";
 
@@ -40,8 +40,9 @@ export function PersonalImagePanel({ note, onSaved }: { note: Note; onSaved(): v
   },[note.id,existing?.id]);
   const movie = decks.items.some(d=>d.id===note.deck_id && /(?:^|::)movies(?:$|::)/i.test(d.path));
   if (note.note_type !== "english_context") return null;
+  const requirement = imageRequirement(note.fields.meaning_en, style);
   async function generate() {
-    if (controller.current || busy || saving || applying.current) return;
+    if (requirement || movie || controller.current || busy || saving || applying.current) return;
     const abort = new AbortController(); controller.current = abort;
     setBusy(true);setStage(false);setError("");setResult(null);
     try {
@@ -49,10 +50,7 @@ export function PersonalImagePanel({ note, onSaved }: { note: Note; onSaved(): v
       const image = await generatePersonalIllustration(note.fields,style,{apiKey,signal:abort.signal},()=>{if(!abort.signal.aborted)setStage(true);});
       if (!abort.signal.aborted) setResult({id:randomUUID(),version:note.version,image,preview:imageDataUrl(image.bytes,"image/png")});
     } catch (e) {
-      if (!abort.signal.aborted) {
-        const code = (e as Error).message;
-        setError(code==="PERSONAL_IMAGE_REVIEW_FAILED" ? "personal_image_review_failed" : code==="PERSONAL_IMAGE_INPUT_REQUIRED" ? "personal_image_input_required" : personalAiError(e) as MessageKey);
-      }
+      if (!abort.signal.aborted) setError(imageErrorMessage(e));
     } finally {controller.current=null;setBusy(false);}
   }
   async function save() {
@@ -80,7 +78,7 @@ export function PersonalImagePanel({ note, onSaved }: { note: Note; onSaved(): v
     {existing && existingMime ? <PrivateImage asset={{type:"image",asset_id:existing.id,mime_type:existingMime}}/> : null}
     {!movie ? <>
       <FormField label={t("image_style")} hint={t("personal_image_style_hint")} placeholder={t("personal_image_style_example")}
-        value={style} onChangeText={v=>{setStyle(v);setResult(null);}} multiline maxLength={4000} editable={!busy && !saving && !savingStyle}/>
+        value={style} onChangeText={v=>{setStyle(v);setResult(null);setError("");}} multiline maxLength={4000} editable={!busy && !saving && !savingStyle}/>
       <AppButton secondary compact label={t("personal_image_style_save")} loading={savingStyle}
         disabled={busy || saving || savingStyle || !style.trim()} onPress={()=>void saveStyle(style)}/>
       {styles.length ? <>
@@ -93,8 +91,9 @@ export function PersonalImagePanel({ note, onSaved }: { note: Note; onSaved(): v
         </View>
       </> : null}
       <AppButton secondary label={t("personal_ai_settings")} disabled={busy || saving || savingStyle} onPress={()=>router.push("/settings/openai")}/>
+      {requirement ? <AppText muted accessibilityLiveRegion="polite">{t(requirement)}</AppText> : null}
       <AppButton label={t(result ? "personal_image_regenerate" : "personal_image_generate")} loading={busy}
-        disabled={busy || saving || savingStyle || !style.trim() || !note.fields.meaning_en?.trim()} onPress={()=>void generate()}/>
+        disabled={busy || saving || savingStyle || !!requirement} onPress={()=>void generate()}/>
       {busy ? <><AppText accessibilityLiveRegion="polite">{t(stage ? "personal_image_reviewing" : "personal_image_generating")}</AppText>
         <AppButton secondary label={t("personal_ai_cancel")} onPress={()=>controller.current?.abort()}/></> : null}
       {result ? <>

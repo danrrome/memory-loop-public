@@ -38,7 +38,7 @@ export default function Library() {
     relearning: t("relearning_ff6af0"),
   };
   return (
-    <Screen compact title={t("cards_30c92f")} scroll={false} actions={<AppButton compact secondary testID="header-add-word" label={t("add_word_788534")} loading={opening} onPress={openAdd}/>}>
+    <Screen compact title={t("cards_30c92f")} scroll={false} actions={<AppButton compact secondary testID="header-add-word" label={t(isPersonal ? "create_card" : "add_word_788534")} loading={opening} onPress={openAdd}/>}>
       <FlatList
         testID="browser-list"
         data={remote.page?.items || []}

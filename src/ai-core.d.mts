@@ -5,4 +5,7 @@ export function createVocabularyPipeline(options: {
   oewnIsAvailable: () => boolean;
   isConfigured: () => boolean;
   model?: string;
+  studyExample?: boolean;
+  illustrationStyle?: string;
+  onScene?: (result: {plan?: import("./vocabulary-image-core.mjs").ImagePlan; error?: unknown}) => void;
 }): { enrichVocabularyNote(options: Record<string, unknown>): Promise<Record<string, any>>; [key: string]: any };

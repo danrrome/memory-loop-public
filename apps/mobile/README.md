@@ -6,6 +6,22 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
+## Personal 0.6.23 · Added card creation from a word and an illustration style
+
+Open **Create card**, choose a deck and select **Recognition**, **Typing** or **Both**. Enter an English word or phrase and an illustration style, then tap **Generate with AI**. You can reuse a recent style.
+
+Personal prepares a Russian translation, an English definition, an example, a hint, usage notes, a British transcription, a recording and an illustration. Recognition shows the complete example. Typing hides every target part and keeps the audio and transcription for the answer. Both directions share the media and keep separate review histories.
+
+The app checks the text, pronunciation file, scene and finished picture before saving. If a check fails, the form stays open. Retry a local save without paying for another generation. Requests already sent to OpenAI can still incur charges.
+
+Generation uses your own OpenAI key and requires internet access. **Fill in manually** remains available offline. Movies keeps original frames. Install over your current Personal app and keep the same collection folder. Existing recordings and review schedules are unchanged.
+
+A live test generated both directions for “waterfall” through the Personal form at phone width. The browser test took 9.716 seconds from the button press to the local database save. The test used a server-side runner for OpenAI calls and an isolated collection. We reopened the collection, verified both files and played the recording on all three intended sides. This timing is one result. Network conditions, provider load and scene corrections can make other requests slower. No physical Android device was tested for this release.
+
+Personal uses the shared vocabulary review and scene planner. New word-only examples use the dictionary form and keep the particles of separated expressions. The style guides the example after the meaning has been chosen.
+
+The app requests one utterance from `gpt-realtime-2.1-mini` with the `marin` voice, checks the transcript against the headword and adds about half a second of silence. It uses `gpt-image-2.6-flare` for the picture. The gallery and the word-only form use the same image checks. The app commits the selected cards, local media references and a retry receipt together. Prepared work stays in memory while the form is open.
+
 ## Personal 0.6.22 · Highlighted example words and made undo immediate
 
 Recognition cards and answer sides now show the target in bold, in the same green as the transcription. In “We rely entirely on evidence”, only **rely** and **on** turn green. Typing still hides both parts until you answer.

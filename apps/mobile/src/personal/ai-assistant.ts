@@ -11,10 +11,12 @@ import type { PersonalSuggestion } from "./ai-types";
  * exact shared pipeline, the independent reviewer and reviewedNoteFields. */
 export async function preparePersonalSuggestion(input: {
   id: string; deck_id: string; draft: Draft; asset_id?: string;
-  imageDataUrl?: string;
+  imageDataUrl?: string; studyExample?: boolean; illustrationStyle?: string;
+  onScene?: (result: {plan?: import("../../../../src/vocabulary-image-core.mjs").ImagePlan; error?: unknown}) => void;
 }, provider: PersonalProviderOptions): Promise<PersonalSuggestion> {
   const pipeline = createVocabularyPipeline({
-    createClient: createPersonalOpenAIClient, quality: personalQuality,
+    createClient: createPersonalOpenAIClient, quality: personalQuality, studyExample: input.studyExample,
+    illustrationStyle: input.illustrationStyle, onScene: input.onScene,
     // The optional server WordNet SQLite is not available on this device.
     // The same pipeline still reads Wiktionary and labels generated senses.
     lookupOpenEnglishWordNet: () => [], oewnIsAvailable: () => false,

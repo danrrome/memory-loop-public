@@ -33,7 +33,7 @@ export default function Decks() {
   );
   return (
     <Screen compact title={t("decks_a7f1e0")} actions={<View style={{flexDirection:'row',gap:4,alignItems:'center'}}>
-      <AppButton compact secondary testID="header-add-word" label={t("add_word_788534")} loading={opening} onPress={openAdd}/>
+      <AppButton compact secondary testID="header-add-word" label={t(isPersonal ? "create_card" : "add_word_788534")} loading={opening} onPress={openAdd}/>
       <Pressable accessibilityRole="button" accessibilityLabel={t("edit_deck_528d57")} hitSlop={4} style={({pressed})=>({minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center',opacity:pressed?0.5:1})} onPress={()=>setTools(!tools)}><AppText style={{color:colors.muted,fontSize:24}}>⋯</AppText></Pressable>
     </View>}>
       {tools ? <View style={{gap:8}}>
