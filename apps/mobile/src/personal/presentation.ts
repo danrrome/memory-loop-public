@@ -1,7 +1,8 @@
 import type { CardPresentation, AssetNode } from "../cards/types";
 import { markExample } from "./example-highlight";
 import { blankTarget, type Sense } from "./meanings";
-import { fieldsForMeaning, appendMeaningReadings } from "./pronunciation";
+import { meaningImage } from "./meaning-images";
+import { fieldsForMeaning, appendMeaningReadings, readingFor } from "./pronunciation";
 import { answerLeaks } from "../../../../src/vocabulary-hint.mjs";
 import type { Note } from "../notes/types";
 import { buildPresentationCore, type PortablePresentationAsset } from "../../../../src/product/presentation-core.mjs";
@@ -34,10 +35,16 @@ export function localTyping(f: Record<string, string>) {
 // differ: local SQLite supplies immutable media IDs and stored Japanese ruby.
 export function localPresentation(card: { id: string; version: number; ord: number }, note: Note, path: string,
   media: Array<AssetNode | PortablePresentationAsset> = [], study: Record<string, string> = {}, meanings?: {units:Sense[];specific?:Sense}): CardPresentation {
-  const assets: PortablePresentationAsset[] = media.map(a => "asset_id" in a
+  const all: PortablePresentationAsset[] = media.map(a => "asset_id" in a
     ? { id: a.asset_id, kind: a.type, mime_type: a.mime_type, path: a.asset_id } : a);
   const specific=meanings?.specific;
+  // Filter before the shared renderer can fall back to the only image.
+  const index=specific ? meanings!.units.indexOf(specific) : undefined;
+  const selected=meaningImage(note,index);
+  const assets=all.filter(a=>a.kind!=="image" || (specific ? a.id===selected?.id :
+    !note.media.some(ref=>ref.id===a.id && ref.field?.startsWith("sense-image:"))));
   const f=fieldsForMeaning(note,specific);
+  if(specific)f.image=selected ? '<img src="'+selected.id+'">' : "";
   const result = buildPresentationCore({ id: card.id, version: card.version, template_ord: card.ord },
     personalPresentationNote(f, note.note_type, note.version, path, study), assets);
   if (!isPresentation(result)) throw Error("INVALID_LOCAL_PRESENTATION");
@@ -56,7 +63,23 @@ export function localPresentation(card: { id: string; version: number; ord: numb
         if (asset.kind === "audio" && note.media.some(m => m.id === asset.id && m.kind === "audio"))
           playable.set(asset.id, { type:"audio", label:"word", asset_id:asset.id, mime_type:asset.mime_type });
       }
-      appendMeaningReadings(result.back, note, meanings.units, playable);
+      // Leave older unillustrated translations grouped by pronunciation.
+      // Group each illustrated example with its own translation and picture.
+      const plainUnits:Sense[]=[];
+      meanings.units.forEach((unit,i)=>{
+        const ref=meaningImage(note,i);
+        const art=ref && all.find(a=>a.id===ref.id && a.kind==="image");
+        if(!art){plainUnits.push(unit);return;}
+        const reading=readingFor(note,unit);
+        const alternate=reading && reading.ipa!==note.fields.transcription ? reading : undefined;
+        result.back.blocks.push({role:"translation",nodes:[{type:"text",text:unit.ru+(alternate?"  "+alternate.ipa:"")}]});
+        const audio=alternate && playable.get(alternate.asset_id);
+        if(audio)result.back.blocks.push({role:"pronunciation",nodes:[audio]});
+        const example=localTyping(fieldsForMeaning(note,unit));
+        result.back.blocks.push({role:"context",nodes:markExample([{type:"text",text:plain(unit.example)}],example.promptHtml,example.answer)},
+          {role:"image",nodes:[{type:"image",asset_id:art.id,mime_type:art.mime_type,ai_generated:!!art.ai_generated}]});
+      });
+      appendMeaningReadings(result.back, note, plainUnits, playable);
     }
   } else if(result.template_key==="english_typing") {
     const {answer,promptHtml}=target;
