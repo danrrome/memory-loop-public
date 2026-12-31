@@ -28,7 +28,7 @@ export type Note = {
   image_style?: string;
   // Personal exposes editable text only, never file paths or mutable card IDs.
   meanings?: Record<string,string>[];
-  editorMedia?: {image?: {id:string;mime:string}; audio?: {id:string;mime:string}};
+  editorMedia?: {meanings?: Record<number,{id:string;mime:string}>; image?: {id:string;mime:string}; audio?: {id:string;mime:string}};
   inactive_reason?:string;
   media: Array<{ id: string; kind: "image" | "audio"; field: string }>;
 };
