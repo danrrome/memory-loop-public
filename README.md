@@ -4,7 +4,7 @@
 
 A vocabulary study app for keeping words in context. Build your collection, practise recognition and typing and let the review schedule follow your answers.
 
-**Android Personal 0.6.25 · Under active development**
+**Android Personal 0.6.26 · Under active development**
 
 ## Screenshots from Personal 0.6.2
 
@@ -27,7 +27,7 @@ The cloze example shows a retired card type. Unedited captures from Memory Loop 
 
 ## Install Personal
 
-Download [Memory Loop Personal 0.6.25](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.25/MemoryLoop-0.6.25-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.25) and install it on Android 7 or later.
+Download [Memory Loop Personal 0.6.26](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.26/MemoryLoop-0.6.26-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.26) and install it on Android 7 or later.
 
 Choose a local collection folder when first opening the app. Create a deck, add a note and start studying. Personal does not require a REImproved server account. Keep an independent backup of the complete collection folder, including its media; deleting the folder deletes that collection.
 
@@ -43,15 +43,21 @@ The key is stored in the device's secure store, outside the collection, exports 
 
 Requests go directly to OpenAI, require internet access and are billed to your OpenAI account. The application supplies its model, instructions and independent quality review; you do not need to configure a server address or write prompts. No provider key is distributed with this repository. Manual entry and local study remain available without a key or internet connection.
 
-## Personal 0.6.25 · Added a shared card editor before saving
+## Personal 0.6.26 · Limited new card pictures to 100,000 bytes
+
+Personal now requests one 816 × 816 WebP illustration per generation or replacement. If the result exceeds 100,000 bytes, Android compresses the existing file locally. It never orders another illustration to meet the size limit. The same storage limit applies to uploaded pictures.
+
+Smaller files keep their original bytes. Large pictures can lose detail and may be reduced in resolution. If local compression cannot meet the size and similarity checks, the app rejects the file. Previously saved pictures are not automatically rewritten by installing this update.
+
+A server-side size test requested 101 different scenes using GPT Image 2.6 Flare with WebP compression 35. One request was rejected. All 100 distinct images returned were under the limit before local processing, averaging 50,199 bytes with a maximum of 65,880 bytes. This sample measures file sizes, not a provider guarantee or a visual quality rating. Local tests covered the exact limit, overflow, malformed output and a browser save and reopen using a WebP sample.
+
+## Reviewing and saving cards
 
 When generation reaches 100%, the editor opens with the picture, recording and editable text. Review the fields, change anything you need and tap **Save**. The green bar means the draft is ready. The selected cards enter your deck only when you save. Keep the editor open until then. Leaving without saving discards the draft. Editing the text does not regenerate paid media.
 
 Tap a saved card to open the same editor. Recognition and Typing share one set of fields and keep separate schedules. Distinct meanings have their own translation, definition, example and any alternate transcription. **Actions** opens the tools for existing cards, including moving a word or replacing an image.
 
 Install over your current Personal app and keep the same collection folder.
-
-Checked a generated draft with previously recorded test data in a 390-pixel browser. Verified that the collection stayed empty before Save, then reopened both cards with the edited translation. Automated tests covered single and paired directions, separate meanings, unchanged schedules and safe save retries. No new paid generation was used.
 
 ## Creating cards from a word
 
@@ -155,7 +161,7 @@ Older Personal collections did not retain note creation dates. Those notes remai
 
 ## Current scope
 
-Personal 0.6.25 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. Extension capture import is not included in this version. The optional server WordNet database is not bundled with Personal.
+Personal 0.6.26 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. Extension capture import is not included in this version. The optional server WordNet database is not bundled with Personal.
 
 This repository contains the installable Personal application and the shared modules it uses. No REImproved server, hosted account or server configuration is required. Features and compatibility continue to evolve during active development.
 

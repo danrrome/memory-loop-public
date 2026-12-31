@@ -6,6 +6,14 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
+## Personal 0.6.26 · Limited new card pictures to 100,000 bytes
+
+Personal now requests one 816 × 816 WebP illustration per generation or replacement. If the result exceeds 100,000 bytes, Android compresses the existing file locally. It never orders another illustration to meet the size limit. The same storage limit applies to uploaded pictures.
+
+Smaller files keep their original bytes. Large pictures can lose detail and may be reduced in resolution. If local compression cannot meet the size and similarity checks, the app rejects the file. Previously saved pictures are not automatically rewritten by installing this update.
+
+A server-side size test requested 101 different scenes using GPT Image 2.6 Flare with WebP compression 35. One request was rejected. All 100 distinct images returned were under the limit before local processing, averaging 50,199 bytes with a maximum of 65,880 bytes. This sample measures file sizes, not a provider guarantee or a visual quality rating. Local tests covered the exact limit, overflow, malformed output and a browser save and reopen using a WebP sample.
+
 ## Personal 0.6.25 · Added a shared card editor before saving
 
 When generation reaches 100%, the editor opens with the picture, recording and editable text. Review the fields, change anything you need and tap **Save**. The green bar means the draft is ready. The selected cards enter your deck only when you save. Keep the editor open until then. Leaving without saving discards the draft. Editing the text does not regenerate paid media.
