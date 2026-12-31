@@ -6,6 +6,16 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
+## Personal 0.6.24 · Added a smooth progress bar for card creation
+
+After you tap **Generate with AI**, the form shows the current step and a percentage. The bar advances as text, reference checks, audio and artwork finish. The percentage reflects completed steps, so it can pause while a request is running.
+
+The bar stays blue until the local save succeeds. At 100% it turns green and briefly shows **Saved to your deck** before opening the note. An error or cancellation cannot trigger the success state. The app still checks the scene before requesting an image.
+
+Install over your existing Personal app and keep the same collection folder.
+
+Checked parallel completion, repeated events and delayed animation frames. A 390-pixel browser test using simulated progress events and an isolated collection recorded 97 progress values. The largest step was two percentage points. The test reused previously generated media and made no paid requests.
+
 ## Personal 0.6.23 · Added card creation from a word and an illustration style
 
 Open **Create card**, choose a deck and select **Recognition**, **Typing** or **Both**. Enter an English word or phrase and an illustration style, then tap **Generate with AI**. You can reuse a recent style.

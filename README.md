@@ -4,7 +4,7 @@
 
 A vocabulary study app for keeping words in context. Build your collection, practise recognition and typing and let the review schedule follow your answers.
 
-**Android Personal 0.6.23 · Under active development**
+**Android Personal 0.6.24 · Under active development**
 
 ## Screenshots from Personal 0.6.2
 
@@ -27,7 +27,7 @@ The cloze example shows a retired card type. Unedited captures from Memory Loop 
 
 ## Install Personal
 
-Download [Memory Loop Personal 0.6.23](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.23/MemoryLoop-0.6.23-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.23) and install it on Android 7 or later.
+Download [Memory Loop Personal 0.6.24](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.24/MemoryLoop-0.6.24-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.24) and install it on Android 7 or later.
 
 Choose a local collection folder when first opening the app. Create a deck, add a note and start studying. Personal does not require a REImproved server account. Keep an independent backup of the complete collection folder, including its media; deleting the folder deletes that collection.
 
@@ -43,7 +43,17 @@ The key is stored in the device's secure store, outside the collection, exports 
 
 Requests go directly to OpenAI, require internet access and are billed to your OpenAI account. The application supplies its model, instructions and independent quality review; you do not need to configure a server address or write prompts. No provider key is distributed with this repository. Manual entry and local study remain available without a key or internet connection.
 
-## Personal 0.6.23 · Added card creation from a word and an illustration style
+## Personal 0.6.24 · Added a smooth progress bar for card creation
+
+After you tap **Generate with AI**, the form shows the current step and a percentage. The bar advances as text, reference checks, audio and artwork finish. The percentage reflects completed steps, so it can pause while a request is running.
+
+The bar stays blue until the local save succeeds. At 100% it turns green and briefly shows **Saved to your deck** before opening the note. An error or cancellation cannot trigger the success state. The app still checks the scene before requesting an image.
+
+Install over your existing Personal app and keep the same collection folder.
+
+Checked parallel completion, repeated events and delayed animation frames. A 390-pixel browser test using simulated progress events and an isolated collection recorded 97 progress values. The largest step was two percentage points. The test reused previously generated media and made no paid requests.
+
+## Creating cards from a word
 
 Open **Create card**, choose a deck and select **Recognition**, **Typing** or **Both**. Enter an English word or phrase and an illustration style, then tap **Generate with AI**. You can reuse a recent style.
 
@@ -52,8 +62,6 @@ Personal prepares a Russian translation, an English definition, an example, a hi
 The app checks the text, pronunciation file, scene and finished picture before saving. If a check fails, the form stays open. Retry a local save without paying for another generation. Requests already sent to OpenAI can still incur charges.
 
 Generation uses your own OpenAI key and requires internet access. **Fill in manually** remains available offline. Movies keeps original frames. Install over your current Personal app and keep the same collection folder. Existing recordings and review schedules are unchanged.
-
-A live test generated both directions for “waterfall” through the Personal form at phone width. The browser test took 9.716 seconds from the button press to the local database save. The test used a server-side runner for OpenAI calls and an isolated collection. We reopened the collection, verified both files and played the recording on all three intended sides. This timing is one result. Network conditions, provider load and scene corrections can make other requests slower. No physical Android device was tested for this release.
 
 ## Example highlighting and undo
 
@@ -147,7 +155,7 @@ Older Personal collections did not retain note creation dates. Those notes remai
 
 ## Current scope
 
-Personal 0.6.23 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. Extension capture import is not included in this version. The optional server WordNet database is not bundled with Personal.
+Personal 0.6.24 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. Extension capture import is not included in this version. The optional server WordNet database is not bundled with Personal.
 
 This repository contains the installable Personal application and the shared modules it uses. No REImproved server, hosted account or server configuration is required. Features and compatibility continue to evolve during active development.
 
