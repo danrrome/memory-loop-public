@@ -6,8 +6,9 @@ import { usePrivateAsset } from "./usePrivateAsset";
 import type { AssetNode } from "./types";
 import { CardAudioButton } from "./CardAudioButton";
 export function PrivateAudio({
-  asset,
+  asset, preview,
 }: {
+  preview?: Uint8Array;
   asset: Extract<AssetNode, { type: "audio" }>;
 }) {
   const player = useMemo(() => new Audio(), []),
@@ -32,7 +33,7 @@ export function PrivateAudio({
     },
     [player, id],
   );
-  const media = usePrivateAsset(asset);
+  const media = usePrivateAsset(asset,preview);
   useFocusEffect(
     useCallback(() => {
       focused.current = true;

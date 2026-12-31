@@ -8,8 +8,8 @@ import { usePrivateAsset } from "./usePrivateAsset";
 import { AppButton } from "../ui/AppButton";
 import { AppText } from "../ui/AppText";
 import { useMessages } from "../product/i18n";
-export function PrivateImage({ asset }: { asset: AssetNode }) {
-  const media = usePrivateAsset(asset),
+export function PrivateImage({ asset,preview }: { asset: AssetNode;preview?:Uint8Array }) {
+  const media = usePrivateAsset(asset,preview),
     [failed, setFailed] = useState(false),
     [enlarged,setEnlarged] = useState(false),
     cardId = useContext(StudyImageCard),

@@ -3,7 +3,7 @@ import { useFocusEffect } from "expo-router";
 import { useAuthSession } from "../auth/AuthSessionProvider";
 import { createMediaResource, type MediaResource } from "./media-resource";
 import type { AssetNode } from "./types";
-export function usePrivateAsset(asset: AssetNode) {
+export function usePrivateAsset(asset: AssetNode, preview?: Uint8Array) {
   const { api, profile, refreshEpoch } = useAuthSession(),
     owner = profile?.id;
   const [uri, setUri] = useState<string | null>(null),
@@ -24,7 +24,7 @@ export function usePrivateAsset(asset: AssetNode) {
     setLoading(true);
     try {
       if (!api || !owner) throw Error();
-      const bytes = await api.download(owner, asset, pending.signal);
+      const bytes = preview ?? await api.download(owner, asset, pending.signal);
       if (
         current !== revision.current ||
         (api.cache && !api.cache.isOwner(owner))
@@ -45,7 +45,7 @@ export function usePrivateAsset(asset: AssetNode) {
     } finally {
       if (current === revision.current) setLoading(false);
     }
-  }, [api, owner, asset.asset_id, asset.mime_type, refreshEpoch]);
+  }, [api, owner, asset.asset_id, asset.mime_type, refreshEpoch, preview]);
   useFocusEffect(
     useCallback(() => {
       void load();

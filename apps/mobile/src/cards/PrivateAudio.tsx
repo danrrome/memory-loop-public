@@ -11,8 +11,9 @@ import { usePrivateAsset } from "./usePrivateAsset";
 import type { AssetNode } from "./types";
 import { CardAudioButton } from "./CardAudioButton";
 export function PrivateAudio({
-  asset,
+  asset, preview,
 }: {
+  preview?: Uint8Array;
   asset: Extract<AssetNode, { type: "audio" }>;
 }) {
   const player = useAudioPlayer(null, {
@@ -23,7 +24,7 @@ export function PrivateAudio({
     id = useRef(Symbol("card-audio")).current,
     focused = useRef(false),
     background = useRef(false);
-  const media = usePrivateAsset(asset),
+  const media = usePrivateAsset(asset,preview),
     [failed, setFailed] = useState(false);
   const stop = useCallback(() => {
     try {
