@@ -61,7 +61,7 @@ function PersonalReplacements() {
     </View> : null}
     <FlatList
       data={items}
-      keyExtractor={item => item.noteId}
+      keyExtractor={item => item.noteId+":"+item.assetId}
       ListHeaderComponent={items?.length ? <AppText muted style={{ paddingBottom: 12 }}>
         {t("image_list_hint")}
       </AppText> : null}
@@ -70,7 +70,7 @@ function PersonalReplacements() {
         <View style={{ backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.line,
           paddingHorizontal: 12, paddingBottom: 10 }}>
           <Pressable accessibilityRole="button" disabled={!!removing}
-            onPress={() => router.push({ pathname: "/notes/[id]", params: { id: item.noteId, from: "replacements" } })}
+            onPress={() => router.push({ pathname: "/notes/[id]", params: { id: item.noteId, from: "replacements", ...(item.senseIndex===undefined ? {}:{sense:String(item.senseIndex)}) } })}
             style={({ pressed }) => ({ gap: 4, paddingVertical: 12, opacity: pressed ? 0.7 : 1 })}>
             <AppText style={{ color: colors.accent, fontSize: 18, fontWeight: "600" }}>{item.word} ›</AppText>
             {item.sentence ? <AppText numberOfLines={3}>{item.sentence}</AppText> : null}
