@@ -1,6 +1,9 @@
 package io.memoryloop.documents;
 
 import android.net.Uri;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import java.io.ByteArrayOutputStream;
 import android.database.Cursor;
 import android.os.SystemClock;
 import android.os.ParcelFileDescriptor;
@@ -143,6 +146,91 @@ public final class PersonalStorageModule extends ReactContextBaseJavaModule {
             finally { end(operation, started); }
         });
     }
+    // No provider calls here. Encode the original pixels on the storage
+    // executor, reducing dimensions only when compression alone is inadequate.
+    private static final int CARD_LIMIT = 100000;
+    private static int luma(int pixel) {
+        return (77 * ((pixel >>> 16) & 255) + 150 * ((pixel >>> 8) & 255) + 29 * (pixel & 255) + 128) >> 8;
+    }
+    // Compare the decoded candidate to the source in 8x8 luminance windows.
+    // Resized candidates are measured at the original comparison resolution.
+    private static double similarity(Bitmap source, Bitmap decoded) {
+        int w=source.getWidth(), h=source.getHeight();
+        Bitmap other=Bitmap.createScaledBitmap(decoded,w,h,true);
+        int[] a=new int[w*8], b=new int[w*8];
+        double sum=0;
+        int blocks=0;
+        try {
+            for(int top=0;top<h;top+=8) {
+                int height=Math.min(8,h-top);
+                source.getPixels(a,0,w,0,top,w,height);
+                other.getPixels(b,0,w,0,top,w,height);
+                for(int left=0;left<w;left+=8) {
+                    double x=0,y=0,xx=0,yy=0,xy=0;
+                    int width=Math.min(8,w-left), n=width*height;
+                    for(int j=0;j<height;j++) for(int i=0;i<width;i++) {
+                        int pos=j*w+left+i, u=luma(a[pos]), v=luma(b[pos]);
+                        x+=u; y+=v; xx+=u*u; yy+=v*v; xy+=u*v;
+                    }
+                    x/=n; y/=n;
+                    sum+=((2*x*y+6.5025)*(2*(xy/n-x*y)+58.5225)) /
+                         ((x*x+y*y+6.5025)*(xx/n+yy/n-x*x-y*y+58.5225));
+                    blocks++;
+                }
+            }
+            return sum/blocks;
+        } finally { if(other!=decoded) other.recycle(); }
+    }
+    @SuppressWarnings("deprecation")
+    private static byte[] encodePicture(Bitmap source) throws Exception {
+        byte[] best=null;
+        double bestScore=0;
+        for(double scale=1;scale>=0.25;scale*=0.80) {
+            Bitmap frame=Bitmap.createScaledBitmap(source, Math.max(1,(int)(source.getWidth()*scale)),
+                    Math.max(1,(int)(source.getHeight()*scale)),true);
+            try {
+                for(int quality:new int[]{86,76,64,50,36,22,10}) {
+                    ByteArrayOutputStream out=new ByteArrayOutputStream();
+                    if(!frame.compress(Bitmap.CompressFormat.WEBP,quality,out)) throw new java.io.IOException();
+                    if(out.size()>CARD_LIMIT) continue;
+                    byte[] bytes=out.toByteArray();
+                    Bitmap check=BitmapFactory.decodeByteArray(bytes,0,bytes.length);
+                    if(check==null) throw new java.io.IOException();
+                    double score;
+                    try { score=similarity(source,check); } finally { check.recycle(); }
+                    if(score>=0.90) return bytes;
+                    if(score>=0.80 && score>bestScore) {best=bytes;bestScore=score;}
+                    break;
+                }
+            } finally { if(frame!=source) frame.recycle(); }
+            if(best!=null && scale<1) return best;
+        }
+        if(best==null) throw new java.io.IOException();
+        return best;
+    }
+    @ReactMethod public void fitCardPicture(String input, Promise promise) {
+        io.execute(() -> {
+            Bitmap original=null;
+            try {
+                if(input.length()>12*1024*1024) throw new java.io.IOException();
+                byte[] data=android.util.Base64.decode(input,android.util.Base64.NO_WRAP);
+                BitmapFactory.Options options=new BitmapFactory.Options();
+                options.inJustDecodeBounds=true;
+                BitmapFactory.decodeByteArray(data,0,data.length,options);
+                if(options.outWidth<=0 || options.outHeight<=0) throw new java.io.IOException();
+                options.inJustDecodeBounds=false;
+                options.inSampleSize=1;
+                while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>2048) options.inSampleSize*=2;
+                original=BitmapFactory.decodeByteArray(data,0,data.length,options);
+                if(original==null) throw new java.io.IOException();
+                byte[] result=encodePicture(original);
+                promise.resolve(android.util.Base64.encodeToString(result,android.util.Base64.NO_WRAP));
+            } catch(Exception error) {
+                promise.reject("PERSONAL_IMAGE_LIMIT","Image could not be fitted to the card size");
+            } finally { if(original!=null) original.recycle(); }
+        });
+    }
+
     @ReactMethod public void hash(String value, Promise promise) {
         io.execute(() -> { long started = begin("hash");
             try { promise.resolve(digest(checked(value))); }
