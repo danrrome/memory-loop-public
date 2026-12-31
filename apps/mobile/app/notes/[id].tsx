@@ -1,3 +1,4 @@
+import { PersonalCardEditor } from "../../src/personal/PersonalCardEditor";
 import { AddMeaning } from "../../src/notes/AddMeaning";
 import { isPersonal } from "../../src/personal/edition";
 import { useState } from "react";
@@ -24,8 +25,10 @@ export default function NoteDetail() {
   const fromList = isPersonal && from === "replacements";
   const [savedId, setSavedId] = useState("");
   const backToList = () => router.canGoBack() ? router.back() : router.replace("/notes/replacements");
+  if (isPersonal && !fromList && from!=="actions" && note)
+    return <PersonalCardEditor key={note.id+":"+note.version} note={note}/>;
   return (
-    <Screen title={t("note_aa3c8a")} bottomInset>
+    <Screen title={t(isPersonal ? (fromList ? "personal_image_title" : from==="actions" ? "editor_actions" : "editor_card") : "note_aa3c8a")} bottomInset>
       {fromList ? <AppButton secondary compact label={t("image_list_return")} onPress={backToList} /> : null}
       {note ? (
         <>
@@ -43,7 +46,7 @@ export default function NoteDetail() {
           <AppText muted>
             {decks.items.find((d) => d.id === note.deck_id)?.path}
           </AppText>
-          <AppButton
+          {!isPersonal ? <AppButton
             label={t("edit_note_ca5bc8")}
             onPress={() =>
               router.push({
@@ -51,7 +54,7 @@ export default function NoteDetail() {
                 params: { id: note.id },
               })
             }
-          />
+          /> : null}
           <AppButton
             secondary
             label={t("move_note_14e8e0")}
@@ -72,6 +75,7 @@ export default function NoteDetail() {
               })
             }
           />
+          {!isPersonal ? <>
           <AppText muted>
             {t("note_changes_apply_to_all_its_cards_preview_does_n_f57af5")}
           </AppText>
@@ -85,6 +89,7 @@ export default function NoteDetail() {
                 <AppText selectable>{value}</AppText>
               </Panel>
             ))}
+          </> : null}
           <AppText variant="heading">
             {t("related_cards_dfab0a")} · {remote.cards.length}
           </AppText>

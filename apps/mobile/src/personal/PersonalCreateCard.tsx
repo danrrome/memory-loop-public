@@ -1,7 +1,8 @@
+import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { randomUUID } from "expo-crypto";
-import { useRouter } from "expo-router";
+import { PersonalCardEditor } from "./PersonalCardEditor";
 import { Screen } from "../ui/Screen";
 import { AppText } from "../ui/AppText";
 import { AppButton } from "../ui/AppButton";
@@ -50,7 +51,7 @@ export function PersonalCreateCard({ manual }: { manual: (deckId: string, word: 
   const [stage, show] = useState<CreationStage | null>(null), [error, warn] = useState<MessageKey | null>(null);
   const current = useRef<Creation | undefined>(undefined), pending = useRef<ReadyCard | undefined>(undefined);
   const [target,setTarget]=useState(0);
-  const [saved,setSaved]=useState("");
+  const [editing,setEditing]=useState(false);
   const lock = useRef<AbortController | null>(null), mounted = useRef(true), touched = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -68,7 +69,7 @@ export function PersonalCreateCard({ manual }: { manual: (deckId: string, word: 
   function setStyle(value: string) { touched.current = true; select(value); warn(null); }
   async function create() {
     // A synchronous lock covers a second tap before React can redraw.
-    if (saved || lock.current || (!allowed && !pending.current)) return;
+    if (editing || lock.current || (!allowed && !pending.current)) return;
     const controller = new AbortController();
     lock.current = controller;
     setTarget(0);
@@ -90,19 +91,15 @@ export function PersonalCreateCard({ manual }: { manual: (deckId: string, word: 
         if (controller.signal.aborted) throw Error("CANCELLED");
         pending.current = ready;
       }
-      // An uncertain save is retried with exactly the same media and
-      // receipt. It does not require a network connection or another key.
-      progress("save");
-      setTarget(95);
-      const note = await personalClient().collection.saveCreatedCard(pending.current);
-      void decks.refresh();
-      if (mounted.current) { setSaved(note.id); setTarget(100); }
+      // Complete means ready to edit. No collection write happens here.
+      if (mounted.current) { progress("save"); setTarget(100); }
     } catch (e) {
       if (mounted.current) { show(null); warn(failure(e,step)); }
     } finally {
       lock.current = null;
     }
   }
+  if (editing && pending.current) return <PersonalCardEditor ready={pending.current}/>;
   return <Screen compact bottomInset title={t("create_card")}>
     <DeckPicker value={deckId} disabled={fixed} onChange={id => { deck(id); warn(null); }}/>
     {path && !canIllustrate(path) ? <AppText muted>{t("personal_image_movie_help")}</AppText> : null}
@@ -135,9 +132,8 @@ export function PersonalCreateCard({ manual }: { manual: (deckId: string, word: 
     {error === "personal_ai_key_required" || error === "personal_ai_key_rejected" ?
       <AppButton secondary label={t("personal_ai_settings")} onPress={()=>router.push("/settings/openai")}/> : null}
     {stage ? <CreationBar target={target} label={t(steps[stage])}
-      finish={()=>{ if(saved && mounted.current) router.replace({pathname:"/notes/[id]",params:{id:saved}}); }}/>
-      : <AppButton label={t(pending.current ? "retry_save_5f573a" : "create_action")}
-        disabled={!allowed && !pending.current} onPress={()=>void create()}/>}
+      finish={()=>setEditing(true)}/>
+      : <AppButton label={t("create_action")} disabled={!allowed} onPress={()=>void create()}/>}
     {busy && stage !== "save" ? <AppButton secondary label={t("personal_ai_cancel")} onPress={()=>lock.current?.abort()}/> : null}
     {!fixed ? <Pressable accessibilityRole="button" onPress={()=>manual(deckId,word)}
       style={{minHeight:44,justifyContent:"center",alignItems:"center"}}>
