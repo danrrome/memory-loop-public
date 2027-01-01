@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { cardAudio } from "./audio-coordinator";
+import { isPersonal } from "../personal/edition";
+import { pronunciationRate } from "./pronunciation-rate";
 import { usePrivateAsset } from "./usePrivateAsset";
 import type { AssetNode } from "./types";
 import { CardAudioButton } from "./CardAudioButton";
@@ -88,6 +90,9 @@ export function PrivateAudio({
     }
     cardAudio.start(id, stop);
     try {
+      // Setting the absolute rate after loading also covers repeated plays.
+      player.preservesPitch = true;
+      player.playbackRate = pronunciationRate(isPersonal, asset.label);
       await player.play();
     } catch (e) {
       cardAudio.stop(id);

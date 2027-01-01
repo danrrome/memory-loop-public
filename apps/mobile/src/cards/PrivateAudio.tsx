@@ -7,6 +7,8 @@ import {
   useAudioPlayerStatus,
 } from "expo-audio";
 import { cardAudio } from "./audio-coordinator";
+import { isPersonal } from "../personal/edition";
+import { pronunciationRate } from "./pronunciation-rate";
 import { usePrivateAsset } from "./usePrivateAsset";
 import type { AssetNode } from "./types";
 import { CardAudioButton } from "./CardAudioButton";
@@ -84,6 +86,9 @@ export function PrivateAudio({
       if (!focused.current || background.current) return;
       cardAudio.start(id, stop);
       if (status.didJustFinish) await player.seekTo(0);
+      // Set pitch correction before the rate so Android keeps the same voice.
+      player.shouldCorrectPitch = true;
+      player.setPlaybackRate(pronunciationRate(isPersonal, asset.label));
       player.play();
     } catch {
       setFailed(true);
