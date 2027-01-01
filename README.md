@@ -4,7 +4,7 @@
 
 A vocabulary study app for keeping words in context. Build your collection, practise recognition and typing and let the review schedule follow your answers.
 
-**Android Personal 0.6.27 · Under active development**
+**Android Personal 0.6.28 · Under active development**
 
 ## Screenshots from Personal 0.6.2
 
@@ -27,7 +27,7 @@ The cloze example shows a retired card type. Unedited captures from Memory Loop 
 
 ## Install Personal
 
-Download [Memory Loop Personal 0.6.27](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.27/MemoryLoop-0.6.27-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.27) and install it on Android 7 or later.
+Download [Memory Loop Personal 0.6.28](https://github.com/danrrome/memory-loop-public/releases/download/personal-v0.6.28/MemoryLoop-0.6.28-personal.apk) from [Releases](https://github.com/danrrome/memory-loop-public/releases/tag/personal-v0.6.28) and install it on Android 7 or later.
 
 Choose a local collection folder when first opening the app. Create a deck, add a note and start studying. Personal does not require a REImproved server account. Keep an independent backup of the complete collection folder, including its media; deleting the folder deletes that collection.
 
@@ -43,7 +43,17 @@ The key is stored in the device's secure store, outside the collection, exports 
 
 Requests go directly to OpenAI, require internet access and are billed to your OpenAI account. The application supplies its model, instructions and independent quality review; you do not need to configure a server address or write prompts. No provider key is distributed with this repository. Manual entry and local study remain available without a key or internet connection.
 
-## Personal 0.6.27 · Linked illustrations to individual meanings
+## Personal 0.6.28 · Reduced study delays and fixed imported cards
+
+Opening a deck now loads the next question and the counts for its subdecks without sending thousands of unused card records to the screen. Personal also reads the collection journal in small batches and shares the first media lookup.
+
+After a grade is safely recorded in the folder and the working database, the app can acknowledge it while it prepares the next recovery copy. Removing older journal files no longer holds up the following answer.
+
+Fixed stray audio filenames, empty labels and detached list markers on imported cards. Typing now uses descriptive Russian clues for 480 reviewed word senses where a loanword gave away the answer. The full translation stays on the back and in the editor. Custom translations outside these rules remain unchanged.
+
+Install the update over the existing app and keep the same collection folder.
+
+## Illustrations for individual meanings
 
 Typing now shows only the picture for the meaning you are practising. If the meaning has no picture, the card leaves it out. Recognition keeps the primary picture on the front and shows additional illustrations beside their translations and examples on the back.
 
@@ -167,7 +177,7 @@ Older Personal collections did not retain note creation dates. Those notes remai
 
 ## Current scope
 
-Personal 0.6.27 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. Extension capture import is not included in this version. The optional server WordNet database is not bundled with Personal.
+Personal 0.6.28 includes local collections, folder recovery, offline study, local statistics, own-key English note assistance and the illustration workflow with recently saved styles described above. Extension capture import is not included in this version. The optional server WordNet database is not bundled with Personal.
 
 This repository contains the installable Personal application and the shared modules it uses. No REImproved server, hosted account or server configuration is required. Features and compatibility continue to evolve during active development.
 

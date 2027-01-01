@@ -6,7 +6,15 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
-## Personal 0.6.27 · Linked illustrations to individual meanings
+## Personal 0.6.28 · Reduced study delays and fixed imported cards
+
+Opening a deck now loads the next question and the counts for its subdecks without sending thousands of unused card records to the screen. Personal also reads the collection journal in small batches and shares the first media lookup.
+
+After a grade is safely recorded in the folder and the working database, the app can acknowledge it while it prepares the next recovery copy. Removing older journal files no longer holds up the following answer.
+
+Fixed stray audio filenames, empty labels and detached list markers on imported cards. Typing now uses descriptive Russian clues for 480 reviewed word senses where a loanword gave away the answer. The full translation stays on the back and in the editor. Custom translations outside these rules remain unchanged.
+
+## Illustrations for individual meanings
 
 Typing now shows only the picture for the meaning you are practising. If the meaning has no picture, the card leaves it out. Recognition keeps the primary picture on the front and shows additional illustrations beside their translations and examples on the back.
 
