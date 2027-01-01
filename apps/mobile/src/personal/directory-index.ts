@@ -62,10 +62,18 @@ export class PersonalDirectoryIndex {
     return undefined;
   }
 
-  async primeCached() {
+  // A card can open while startup is still reading the index. Join that
+  // read so a late cache hit cannot overwrite a newer provider scan.
+  private warming?: Promise<boolean>;
+  primeCached() {
+    if (!this.warming) this.warming = this.warm().finally(() => { this.warming = undefined; });
+    return this.warming;
+  }
+
+  private async warm() {
     if (this.current) return true;
     if (this.pending) { await this.pending; return true; }
-    // Read an existing private index before the study screen is interactive.
+    // Read an existing private index while the deck list becomes interactive.
     // This operation never starts a provider-wide query when no cache exists.
     const cached = await this.cached();
     if (!cached) return false;
@@ -84,6 +92,7 @@ export class PersonalDirectoryIndex {
   }
 
   async entries(): Promise<Map<string, string>> {
+    if (this.warming) await this.warming;
     if (this.current) return this.current;
     // Images and audio mount together. Share one enumeration instead of
     // starting another complete provider query for each simultaneous asset.
