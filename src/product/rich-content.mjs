@@ -68,6 +68,10 @@ export function safeHref(value) {
     return null;
   }
 }
+function hasContent(nodes) {
+  return nodes.some(n=>n.type==="text" ? !!n.text.trim() :
+    n.type==="element" ? hasContent(n.children) : true);
+}
 export function richContent(value, { resolveMedia } = {}) {
   const html = String(value || "");
   if (html.length > 131072) throw new ProductApiError("INVALID_REQUEST");
@@ -76,8 +80,16 @@ export function richContent(value, { resolveMedia } = {}) {
     if (depth > 20) throw new ProductApiError("INVALID_REQUEST");
     return nodes.flatMap((node) => {
       if (++count > 4096) throw new ProductApiError("INVALID_REQUEST");
-      if (node.type === "text") return [{ type: "text", text: node.data }];
+      if (node.type === "text") {
+        // Imported Anki sound tags are references, never prose. Real audio
+        // travels separately as a verified asset. Handle decoded entities too.
+        const text=node.data.replace(/\[sound:[^\]\r\n]*\]/gi, "");
+        return text ? [{type:"text",text}] : [];
+      }
       if (!node.name || dropped.has(node.name)) return [];
+      // These legacy wrappers also contain labels ("Definition", "Example")
+      // which mean nothing without the removed player.
+      if (node.attribs?.class?.split(/\s+/).includes("vocabulary-source-audio")) return [];
       if (node.name === "audio") {
         const src =
           node.attribs?.src ||
@@ -110,6 +122,7 @@ export function richContent(value, { resolveMedia } = {}) {
       }
       const tag = aliases[node.name] || node.name,
         children = walk(node.children || [], depth + 1);
+      if (["li","ul","ol","p","div","h3","h4"].includes(tag) && !hasContent(children)) return [];
       const href = tag === "a" ? safeHref(node.attribs?.href) : null;
       return allowed.has(tag)
         ? [{ type: "element", tag, children, ...(href ? { href } : {}) }]

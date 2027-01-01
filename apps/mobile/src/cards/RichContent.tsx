@@ -112,11 +112,13 @@ export function RichContent({
   fontSize = 18,
   textStyle,
   exampleTarget,
+  ordered = false,
 }: {
   nodes: RichNode[];
   fontSize?: number;
   textStyle?: TextStyle;
   exampleTarget?: boolean;
+  ordered?: boolean;
 }) {
   const language = useContext(CardLanguage),
     japaneseFont = useJapaneseFont();
@@ -126,6 +128,8 @@ export function RichContent({
     if (group.length) {
       const copy = [...group];
       group.length = 0;
+      // Whitespace between two HTML blocks is not a separate paragraph.
+      if (!textContent(copy).trim() && !copy.some(n=>n.type==="element" && n.tag==="br")) return;
       result.push(
         hasRuby(copy) ? (
           <RubyContent key={result.length} nodes={copy} fontSize={fontSize} />
@@ -168,7 +172,20 @@ export function RichContent({
     }
     flush();
     const key = result.length;
-    if (node.tag === "details")
+    if(node.tag==="li"){
+      const label=textContent(node.children).trim();
+      if(!label && !node.children.length)continue;
+      const numbered=/^\d+[.)](?:\s|$)/.test(label);
+      // Imported dictionary headings already carry the sense number.
+      // Keep an example's bullet next to the first line even when it wraps.
+      const marker=numbered || /^[•·]\s/.test(label) ? "" : ordered ? (nodes.slice(0,nodes.indexOf(node)+1).filter(n=>n.type==="element"&&n.tag==="li").length+".") : "•";
+      result.push(<View key={key} style={{flexDirection:"row",alignItems:"flex-start",gap:6}}>
+        {marker ? <AppText muted style={{fontSize,lineHeight:Math.ceil(fontSize*1.6)}}>{marker}</AppText> : null}
+        <View style={{flex:1,minWidth:0}}>
+          <RichContent nodes={node.children} fontSize={fontSize} textStyle={textStyle} exampleTarget={exampleTarget}/>
+        </View>
+      </View>);
+    } else if (node.tag === "details")
       result.push(<Disclosure key={key} node={node} fontSize={fontSize} />);
     else
       result.push(
@@ -185,8 +202,8 @@ export function RichContent({
               : {}),
           }}
         >
-          {node.tag === "li" ? <AppText muted>•</AppText> : null}
           <RichContent
+            ordered={node.tag==="ol"}
             nodes={node.children}
             fontSize={["h3", "h4"].includes(node.tag) ? fontSize + 2 : fontSize}
             textStyle={textStyle}
