@@ -6,7 +6,15 @@ For source development, install Node.js 22.13 or later, Java 17 and an Android d
 
 Run `npm run typecheck` and `npm test` here to check the Personal source. The retained checks cover local collections, recovery and own-key assistance. Original source modules outside this directory are required; keep the repository layout intact.
 
-## Personal 0.6.28 · Reduced study delays and fixed imported cards
+## Personal 0.6.29 · Slowed pronunciation and checked readings in context
+
+Word and phrase recordings now play at 70% of their original speed with pitch correction. This applies to saved cards and editor previews. Example sentence audio keeps its usual speed. Your files and review schedule stay unchanged.
+
+When you create a card with your own key, the app checks the British pronunciation against the full expression, sentence, definition, translation and grammatical role before ordering audio. Common ambiguous readings have additional local checks. For example, the noun in “within the confines of” has first-syllable stress. The voice receives the reviewed reading and silent context and should say only the requested word or phrase.
+
+These checks can catch incorrect transcriptions. They cannot guarantee that a voice pronounces every sound correctly, and installing the update does not regenerate old recordings.
+
+## Study and imported card fixes
 
 Opening a deck now loads the next question and the counts for its subdecks without sending thousands of unused card records to the screen. Personal also reads the collection journal in small batches and shares the first media lookup.
 
