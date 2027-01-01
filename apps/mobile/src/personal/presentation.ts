@@ -1,4 +1,5 @@
 import type { CardPresentation, AssetNode } from "../cards/types";
+import { typingClue } from "./typing-clues";
 import { markExample } from "./example-highlight";
 import { blankTarget, type Sense } from "./meanings";
 import { meaningImage } from "./meaning-images";
@@ -86,7 +87,7 @@ export function localPresentation(card: { id: string; version: number; ord: numb
     const images=result.front.blocks.filter(b=>b.role==="image");
     // Some legacy manual notes had only an example. They must remain
     // editable without displaying the answer or interrupting the queue.
-    const clue=plain(f.meaning_ru);
+    const clue=typingClue(answer, plain(f.meaning_ru));
     result.front.blocks=clue ? [{role:"prompt",nodes:[{type:"text",text:clue}]}] : [];
     if (!clue && !promptHtml) result.front.blocks.push({role:"prompt",nodes:[{type:"text",text:"[…]"}]});
     if(promptHtml) result.front.blocks.push({role:"context",nodes:[{type:"text",text:promptHtml}]});
