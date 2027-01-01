@@ -7,7 +7,8 @@ test("the cloud voice reads only the phrase and saves a quiet onset after a comp
   let sent = "", closed = 0;
   const socket = { send: (s:string)=>{sent=s;}, close:()=>{closed++;} } as unknown as WebSocket;
   const event = (data:object) => socket.onmessage!({data:JSON.stringify(data)} as MessageEvent);
-  const speak = (signal?:AbortSignal) => speakHeadword("rely on","/rɪˈlaɪ ɒn/",{apiKey:"test-only",signal},()=>socket);
+  const speak = (signal?:AbortSignal) => speakHeadword("rely on","/rɪˈlaɪ ɒn/",{apiKey:"test-only",signal},()=>socket,
+    {sentence:"We rely on accurate records.",definition:"depend on",translation:"полагаться на",partOfSpeech:"phrase"});
   const samples = Buffer.from(new Int16Array(5500).fill(4300).buffer).toString("base64");
   const clip = speak();
   socket.onopen!({} as Event);
@@ -16,6 +17,9 @@ test("the cloud voice reads only the phrase and saves a quiet onset after a comp
   assert.equal(response.input[0].content[0].text,"rely on");
   assert.equal(response.audio.output.voice,"marin");
   assert.match(response.instructions,/Received Pronunciation/);
+  assert.match(response.instructions,/We rely on accurate records/);
+  assert.match(response.instructions,/полагаться на/);
+  assert.equal(response.input.length,1);
   const audio = {type:"response.output_audio.delta",delta:samples};
   const complete = {type:"response.done",response:{status:"completed"}};
   event(audio);event(audio);

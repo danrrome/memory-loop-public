@@ -86,7 +86,11 @@ export async function prepareCreation(job: Creation, provider: PersonalProviderO
   try {
     if (!job.audio || !job.image) progress(!job.image && !job.audio ? "media" : !job.image ? "picture" : "voice");
     const [speech, art] = await Promise.allSettled([
-      job.audio ? undefined : speakHeadword(plain(fields.word),plain(fields.transcription),options)
+      job.audio ? undefined : speakHeadword(plain(fields.word),plain(fields.transcription),options,undefined,{
+        // A spelling by itself cannot distinguish the metal from the verb "lead".
+        partOfSpeech: personalQuality.assertReviewedVocabulary(fields).grammar?.part_of_speech || "",
+        sentence:plain(fields.sentence), definition:plain(fields.meaning_en), translation:plain(fields.meaning_ru),
+      })
         .then(bytes=>{ job.audio=bytes; mark?.("speech"); }).catch(guard),
       job.image ? undefined : generatePersonalIllustration(fields,job.input.style,options,()=>{ mark?.("render"); progress("review"); },scene)
         .then(picture=>{ job.image=picture; mark?.("inspected"); if (!job.audio) progress("voice"); }).catch(guard),
