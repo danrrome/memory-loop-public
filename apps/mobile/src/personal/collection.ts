@@ -405,16 +405,56 @@ export class LocalCollection {
       ? { clause: "n.deck_id=?", values: [deck.id] as SqlValue[] }
       : { clause: "n.deck_id IN(SELECT id FROM decks WHERE id=? OR substr(lower(path),1,?)=?)", values: [deck.id, deck.path.length + 2, deck.path.toLowerCase() + "::"] as SqlValue[] };
   }
-  private async available(url: URL, at: Date, p: ProductProfile, future = false, cardId: number | null = null): Promise<AvailableCard[]> {
-    const filter = await this.scope(url), day = dateKey(at, p.study_time_zone);
-    const specific = cardId === null ? { sql: "", values: [] } : { sql: " AND c.id=?", values: [cardId] };
-    // Select scheduling columns only. Reading a question never loads the text
-    // or images of the rest of the collection.
-    return this.db.getAllAsync<AvailableCard>(`SELECT c.id,c.note_id,c.version,c.ord,c.state,c.due,n.deck_id FROM cards c JOIN notes n ON n.id=c.note_id JOIN decks d ON d.id=n.deck_id
-      WHERE ${activeCard} AND ${filter.clause} AND (? OR c.due<=?)${specific.sql}
-      AND(c.state<>0 OR (SELECT count(DISTINCT e.card_id) FROM events e JOIN notes en ON en.id=e.note_id WHERE ${activeEvent} AND en.deck_id=d.id AND e.day=? AND e.state_before=0)<d.daily_new_limit)
+  // Calculate the daily allowance once per child deck. The previous query
+  // counted today's answers again for each unseen card in the collection.
+  private async candidates(url: URL, at: Date, p: ProductProfile, skip?: AvailableCard) {
+    const filter = await this.scope(url), day = dateKey(at,p.study_time_zone);
+    const values:SqlValue[]=[day,skip?.state===0 ? skip.deck_id : -1,...filter.values,day];
+    if(skip)values.push(skip.note_id);
+    const sql=`WITH used AS (
+      SELECT en.deck_id, count(DISTINCT e.card_id) AS taken
+      FROM events e JOIN notes en ON en.id=e.note_id
+      WHERE e.day=? AND e.state_before=0 AND ${activeEvent} GROUP BY en.deck_id
+    ), candidates AS (
+      SELECT c.id,c.note_id,c.version,c.ord,c.state,c.due,n.deck_id,d.path,
+        d.daily_new_limit-coalesce(u.taken,0)-(d.id=?) AS slots
+      FROM cards c JOIN notes n ON n.id=c.note_id JOIN decks d ON d.id=n.deck_id
+      LEFT JOIN used u ON u.deck_id=n.deck_id
+      WHERE ${activeCard} AND ${filter.clause}
       AND NOT EXISTS(SELECT 1 FROM events e WHERE ${activeEvent} AND e.note_id=c.note_id AND e.card_id<>c.id AND e.day=?)
-      ORDER BY ${studyPriority},CASE WHEN c.state=0 THEN random() END,c.due,c.id`, ...filter.values, future ? 1 : 0, at.toISOString(), ...specific.values, day, day);
+      ${skip ? "AND c.note_id<>?" : ""}
+    ), eligible AS (SELECT * FROM candidates WHERE state<>0 OR slots>0)`;
+    return {sql,values};
+  }
+  // A grade or undo must still validate the exact card shown. This query
+  // cannot substitute another random sibling for the requested card.
+  private async eligibleCard(url: URL, at: Date, p:ProductProfile, cardId:number){
+    const {sql,values}=await this.candidates(url,at,p);
+    return this.db.getFirstAsync<AvailableCard>(sql+" SELECT * FROM eligible WHERE id=? AND due<=?",...values,cardId,at.toISOString());
+  }
+  // Return one small aggregate per deck and, for a study request, one
+  // candidate. Never send thousands of unused card objects to the phone UI.
+  private async selection(url:URL,at:Date,p:ProductProfile,options:{skip?:AvailableCard;preferred?:number;onlyCounts?:boolean}={}){
+    const {sql,values}=await this.candidates(url,at,p,options.skip);
+    const rows=await this.db.getAllAsync<{deck_id:number;path:string;fresh:number;learning:number;reviews:number;selected:number|null;stage:number|null}>(sql+`,
+      ready AS (SELECT * FROM eligible WHERE due<=?)
+      SELECT deck_id,path,min(sum(state=0),max(0,slots)) fresh,
+        sum(state IN (1,3)) learning,sum(state=2) reviews,NULL selected,NULL stage
+      FROM ready GROUP BY deck_id
+      ${options.onlyCounts ? "" : `UNION ALL SELECT deck_id,path,0,0,0,id,state FROM (
+        SELECT c.* FROM ready c ORDER BY ${options.preferred===undefined?"":"(c.id=?) DESC,"}
+          ${studyPriority},CASE WHEN c.state=0 THEN random() END,c.due,c.id LIMIT 1)`}`,
+      ...values,at.toISOString(),...(options.preferred===undefined?[]:[options.preferred]));
+    const pick=rows.find(row=>row.selected!==null);
+    const counts=(path?:string)=>{
+      const total:Counters={new:0,learn:0,due:0};
+      for(const r of rows){
+        if(path!==undefined && r.path!==path && !r.path.toLowerCase().startsWith(path.toLowerCase()+"::"))continue;
+        total.new+=r.fresh; total.learn+=r.learning; total.due+=r.reviews;
+      }
+      return total;
+    };
+    return {id:pick?.selected,state:pick?.stage,counts};
   }
   // This read shares the collection queue and sees only committed events.
   // It does not participate in grade submission or block showing the front.
@@ -489,30 +529,10 @@ export class LocalCollection {
       const restored = await restoreGrade(this.db, await this.scope(url), dateKey(at, profile.study_time_zone), reviewId);
       // Undo may free a daily slot or unbury siblings. Recompute the counts,
       // but bring back the exact template instead of drawing a random sibling.
-      const rows = await this.available(url, at, profile);
-      const index = rows.findIndex(row => row.id === restored);
-      if (index < 0) fail("CONFLICT");
-      [rows[0], rows[index]] = [rows[index], rows[0]];
-      return this.question(rows, profile, at);
+      const selected=await this.selection(url,at,profile,{preferred:restored});
+      if(selected.id!==restored)fail("CONFLICT");
+      return this.question(restored,profile,at,selected.counts());
     });
-  }
-  private async newSlots(deckId: number, p: ProductProfile, at: Date) {
-    const deck = await this.deck(String(deckId));
-    const used = await this.db.getFirstAsync<{ n: number }>("SELECT count(DISTINCT e.card_id) n FROM events e JOIN notes en ON en.id=e.note_id WHERE "+activeEvent+" AND en.deck_id=? AND e.day=? AND e.state_before=0", deckId, dateKey(at, p.study_time_zone));
-    return Math.max(0, deck.daily_new_limit - used!.n);
-  }
-  private async counts(rows: AvailableCard[], p: ProductProfile, at: Date, reserved?: { deckId: number; slots: number }): Promise<Counters> {
-    const counters: Counters = { new: 0, learn: 0, due: 0 }, perDeck = new Map<number, number>();
-    for (const c of rows) {
-      if (c.state === 0) perDeck.set(c.deck_id, (perDeck.get(c.deck_id) || 0) + 1);
-      else if (c.state === 2) counters.due++;
-      else counters.learn++;
-    }
-    for (const [deckId, n] of perDeck) {
-      const slots = reserved?.deckId === deckId ? reserved.slots : await this.newSlots(deckId, p, at);
-      counters.new += Math.min(n, slots);
-    }
-    return counters;
   }
   private async deckRetention(deckId: number) {
     const row = await this.db.getFirstAsync<{value:string}>("SELECT value FROM metadata WHERE key=?", retentionKey(deckId));
@@ -535,11 +555,12 @@ export class LocalCollection {
     const target = await this.deckRetention(deckId);
     return target === null ? profile : { ...profile, request_retention: target };
   }
-  private async deckDto(row: DeckRow, at: Date, children = true): Promise<Deck> {
-    const p = await this.profile(), url = new URL(`https://local.invalid/study/next?deck_id=${row.id}&include_children=${children}`);
-    return { ...row, id: String(row.id), typing_hints:await this.hintOverride(row.id), request_retention: await this.deckRetention(row.id), counters: await this.counts(await this.available(url, at, p), p, at) };
+  private async deckDto(row: DeckRow, at: Date, children = true, totals?:Counters): Promise<Deck> {
+    const url=new URL(`https://local.invalid/study/next?deck_id=${row.id}&include_children=${children}`);
+    const counters=totals ?? (await this.selection(url,at,await this.profile(),{onlyCounts:true})).counts();
+    return { ...row, id:String(row.id), typing_hints:await this.hintOverride(row.id), request_retention:await this.deckRetention(row.id), counters };
   }
-  // The expiry belongs to this one prepared object. It is private to the
+  // A deadline belongs only to the in-memory preview for this
   // collection and disappears with the preview, without changing any files.
   private priorityChanges = new WeakMap<StudyQueue, number>();
   previewStillEligible(queue: StudyQueue) {
@@ -552,21 +573,14 @@ export class LocalCollection {
     return this.transaction(async () => {
       const at = this.clock(), p = await this.profile();
       const url = new URL(studyPath(scope), "https://local.invalid");
-      const rows = await this.available(url, at, p);
-      const active = rows.find(row => String(row.id) === current.id);
-      if (!active || active.version !== current.version || String(active.note_id) !== current.note_id) return null;
-      const reserved = active.state === 0 ? {
-        deckId: active.deck_id, slots: Math.max(0, await this.newSlots(active.deck_id, p, at) - 1),
-      } : undefined;
-      const remaining = rows.filter(row => row.note_id !== active.note_id &&
-        !(row.state === 0 && reserved?.deckId === row.deck_id && !reserved.slots));
-      // The final due date depends on the actual grade. Only a committed
-      // review can tell us that study is complete or when to come back.
-      if (!remaining.length) return null;
-      const candidate = await this.question(remaining, p, at, reserved);
+      const active=await this.eligibleCard(url,at,p,Number(id(current.id)));
+      if(!active || active.version!==current.version || String(active.note_id)!==current.note_id)return null;
+      const pick=await this.selection(url,at,p,{skip:active});
+      if(!pick.id)return null;
+      const candidate=await this.question(pick.id,p,at,pick.counts());
       // A review can become due while a learner is reading the previous
       // question. Expire lower-priority previews only, never a visible card.
-      if (remaining[0].state !== 2) {
+      if (pick.state !== 2) {
         const filter = await this.scope(url);
         const deadline = await this.db.getFirstAsync<{ due: string | null }>(`
           SELECT min(c.due) AS due FROM cards c JOIN notes n ON n.id=c.note_id
@@ -574,7 +588,7 @@ export class LocalCollection {
             AND ${studyPriority} < ?
             AND NOT EXISTS (SELECT 1 FROM events e WHERE ${activeEvent} AND e.day=? AND e.note_id=c.note_id AND e.card_id<>c.id)`,
           ...filter.values, active.note_id, at.toISOString(), nextDay(at,1,p.study_time_zone).toISOString(),
-          remaining[0].state === 0 ? 2 : 1, candidate.study_date);
+          pick.state === 0 ? 2 : 1, candidate.study_date);
         if (deadline?.due) this.priorityChanges.set(candidate, Date.parse(deadline.due));
       }
       return candidate;
@@ -587,16 +601,17 @@ export class LocalCollection {
     const presentation = await this.presentation(c);
     return { id: String(c.id), version: c.version, note_id: String(c.note_id), note_version: presentation.note_version, state: states[c.state], template_key: presentation.template_key, presentation, grade_options: reviewOptions({...JSON.parse(c.memory),automaticity:presentation.automaticity}, at, await this.schedulingProfile(p,c.deck_id)) };
   }
-  private async question(rows: AvailableCard[], p: ProductProfile, at: Date, reserved?: { deckId: number; slots: number }): Promise<StudyQueue> {
-    const card = await this.studyCard(await this.card(String(rows[0].id)), p, at);
-    return { review_continuation: true, card, server_time: at.toISOString(), study_date: dateKey(at, p.study_time_zone), study_time_zone: p.study_time_zone, counters: await this.counts(rows, p, at, reserved), empty_reason: null, next_due_at: null };
+  private async question(cardId:number, p:ProductProfile, at:Date, counters:Counters):Promise<StudyQueue>{
+    const card=await this.studyCard(await this.card(String(cardId)),p,at);
+    return {review_continuation:true,card,server_time:at.toISOString(),study_date:dateKey(at,p.study_time_zone),study_time_zone:p.study_time_zone,counters,empty_reason:null,next_due_at:null};
   }
-  private async queue(url: URL, at: Date): Promise<StudyQueue> {
-    const p = await this.profile(), rows = await this.available(url, at, p);
-    if (rows.length) return this.question(rows, p, at);
-    const future = await this.available(url, at, p, true), filter = await this.scope(url);
+  private async queue(url:URL,at:Date):Promise<StudyQueue>{
+    const p=await this.profile(), pick=await this.selection(url,at,p);
+    if(pick.id)return this.question(pick.id,p,at,pick.counts());
+    const filter=await this.scope(url), {sql,values}=await this.candidates(url,at,p);
+    const future=await this.db.getFirstAsync<{due:string|null}>(sql+" SELECT min(due) due FROM eligible",...values);
     const total = await this.db.getFirstAsync<{ n: number }>(`SELECT count(*) n FROM cards c JOIN notes n ON n.id=c.note_id WHERE ${activeCard} AND ${filter.clause}`, ...filter.values);
-    let nextDue = future.map(c => c.due).sort()[0] || null;
+    let nextDue = future?.due ?? null;
     const quota = await this.db.getFirstAsync<{ n: number }>(`SELECT count(*) n FROM cards c JOIN notes n ON n.id=c.note_id WHERE ${activeCard} AND ${filter.clause} AND c.state=0`, ...filter.values);
     const reason = !total!.n ? "finished" : nextDue ? "learning_wait" : quota!.n ? "daily_limit" : "siblings_buried";
     if (!nextDue && total!.n) nextDue = nextDay(at, 1, p.study_time_zone).toISOString();
@@ -639,7 +654,8 @@ export class LocalCollection {
     }
     if (path === "/decks" && method === "GET") {
       const rows = await this.db.getAllAsync<DeckRow>("SELECT d.* FROM decks d WHERE "+activeDeck+" ORDER BY d.id LIMIT 100 OFFSET ?", Number(url.searchParams.get("cursor") || 0));
-      return { items: await Promise.all(rows.map(d => this.deckDto(d, at))), next_cursor: rows.length === 100 ? String(Number(url.searchParams.get("cursor") || 0) + 100) : null };
+      const all=await this.selection(new URL("https://local.invalid/study/next"),at,await this.profile(),{onlyCounts:true});
+      return { items: await Promise.all(rows.map(d => this.deckDto(d, at,true,all.counts(d.path)))), next_cursor: rows.length === 100 ? String(Number(url.searchParams.get("cursor") || 0) + 100) : null };
     }
     if (path === "/decks" && method === "POST") {
       const name = String(body.path || "").trim();
@@ -881,8 +897,7 @@ export class LocalCollection {
     const c = await this.card(body.card_id), n = await this.note(String(c.note_id)), p = await this.profile();
     if (c.version !== body.expected_version || n.version !== body.expected_note_version) fail("STALE_VERSION");
     if (c.due > at.toISOString()) fail("CONFLICT");
-    const available = await this.available(new URL(`https://local.invalid/study/next?deck_id=${c.deck_id}&include_children=false`), at, p, false, c.id);
-    if (!available.some(row => row.id === c.id)) fail("CONFLICT");
+    if(!await this.eligibleCard(new URL(`https://local.invalid/study/next?deck_id=${c.deck_id}&include_children=false`),at,p,c.id))fail("CONFLICT");
     if (isTyping(c.ord)) {
       if (!body.typing || body.rating !== (body.typing.give_up ? 1 : 4)) fail();
       if (!body.typing!.give_up && normalizeAnswer(body.typing!.answer) !== normalizeAnswer(localTyping(this.noteDto(n).fields).answer)) fail("WRONG_ANSWER");

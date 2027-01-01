@@ -16,6 +16,8 @@ export default function Decks() {
     router = useRouter();
   const [collapsed,setCollapsed] = useState<Set<string>>(new Set()), [tools,setTools] = useState(false);
   const [opening, setOpening] = useState(false);
+  // The provider loads the initial page. Refresh only when returning.
+  const firstFocus=useRef(true);
   const openingRef = useRef(false);
   const openAdd = () => {
     if (openingRef.current) return;
@@ -28,6 +30,7 @@ export default function Decks() {
     useCallback(() => {
       openingRef.current = false;
       setOpening(false);
+      if (isPersonal && firstFocus.current) { firstFocus.current=false; return; }
       void decks.refresh();
     }, [decks.refresh]),
   );
