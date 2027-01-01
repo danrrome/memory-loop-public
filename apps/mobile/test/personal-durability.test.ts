@@ -94,7 +94,7 @@ async function fixture() {
     return api;
   }
   return {
-    open, folder, db, sql: () => sqlite, setTime: (value: string) => { clock = value; },
+    open, folder, db, files, sql: () => sqlite, setTime: (value: string) => { clock = value; },
     refuseBackup: (value: boolean) => { rejectCheckpoint = value; },
     failPublish: (value: boolean) => { failBeforePublish = value; },
     loseConfirmation: () => { failAfterPublish = true; },
@@ -213,6 +213,36 @@ test("bounded metadata checkpoints recover through a damaged newest snapshot wit
     const records = (await readdir(join(f.folder, "commits"))).filter(n => n.endsWith(".json"));
     assert.ok(records.length <= 200); assert.equal((await readdir(join(f.folder, "media"))).length, 0);
   } finally { await f.close(); }
+});
+
+test("a durable answer and the next transaction do not wait for retired file deletion", {timeout: 15000}, async () => {
+  const f = await fixture();
+  let release!: () => void, started!: () => void, finished!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const cleaning = new Promise<void>(resolve => { started = resolve; });
+  const done = new Promise<void>(resolve => { finished = resolve; });
+  try {
+    await initializeLocalSchema(f.db);
+    const journal = new PersonalJournal(f.db, f.files);
+    await journal.open();
+    const remove = f.files.remove;
+    // Hold the first sweep that retires actual records, as a slow device would.
+    f.files.remove = async (kind, names) => {
+      if (kind === "commits" && names.length) {
+        started(); await held; await remove(kind, names); finished();
+      } else await remove(kind, names);
+    };
+    const driver = new JournaledDriver(f.db, journal, true);
+    const write = (id: number) => driver.runAsync("INSERT INTO metadata VALUES(?,?)", "grade-" + id, String(id));
+    for (let i = 1; i <= 200; ++i) await write(i);
+    await cleaning;
+    assert.equal((await f.db.cursor())?.sequence, 200);
+    await write(201);
+    assert.equal((await f.db.cursor())?.sequence, 201);
+    release(); await done;
+    await f.reinstall();
+    assert.equal(f.sql().prepare("SELECT COUNT(*) AS n FROM metadata WHERE key LIKE 'grade-%'").get()?.n, 201);
+  } finally { release(); await f.close(); }
 });
 
 // Exercise real journal files. A short learning step makes both the clock

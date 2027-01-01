@@ -25,6 +25,7 @@ export interface LibraryFiles {
   readJson(kind: "commits" | "snapshots", name: string): Promise<unknown>;
   publishJson(kind: "commits" | "snapshots", name: string, value: unknown): Promise<void>;
   publishChanges(name: string, bytes: Uint8Array): Promise<LibraryBlob>;
+  verifyChanges?(blob:LibraryBlob): Promise<void>;
   readChanges(blob: LibraryBlob): Promise<Uint8Array>;
   saveDatabase(name: string): Promise<LibraryBlob>;
   verifyDatabase(blob: LibraryBlob): Promise<boolean>;
@@ -110,18 +111,28 @@ export class PersonalJournal {
     const base = snapshots[0].value.cursor;
     let head = base;
     const commits: LibraryCommit[] = [];
-    for (const name of (await this.files.list("commits")).sort()) {
+    const names=(await this.files.list("commits")).sort().filter(name=>{
+      const match=name.match(/^commit-(\d{12})-[a-f0-9]{64}\.json$/);
+      return match && Number(match[1])>base.sequence;
+    });
+    // Prefetch at most four small manifests. Check every link in order.
+    for(let offset=0;offset<names.length;offset+=4){
+      const batch=await Promise.all(names.slice(offset,offset+4).map(async name=>({
+        name,value:await this.files.readJson("commits",name) as LibraryCommit,
+      })));
+      for(const {name,value} of batch){
       const match = name.match(/^commit-(\d{12})-([a-f0-9]{64})\.json$/);
       if (!match || Number(match[1]) <= base.sequence) continue;
-      const value = await this.files.readJson("commits", name) as LibraryCommit;
       const payload: CommitPayload = { format: value.format, version: value.version, library_id: value.library_id,
         sequence: value.sequence, previous: value.previous, changes: value.changes };
       if (payload.format !== "memory-loop-personal-change" || payload.version !== 1 || payload.library_id !== id ||
           !sequence(payload.sequence) || payload.sequence !== Number(match[1]) || payload.sequence !== head.sequence + 1 ||
           payload.previous !== head.hash || !blobValid(payload.changes) || value.hash !== match[2] || await this.files.hashText(JSON.stringify(payload)) !== value.hash)
         throw Error("PERSONAL_JOURNAL_DAMAGED_OR_FORKED");
-      await this.files.readChanges(value.changes); // Checks bytes and hash.
+      if(this.files.verifyChanges)await this.files.verifyChanges(value.changes);
+      else await this.files.readChanges(value.changes);
       commits.push(value); head = { library_id: id, sequence: value.sequence, hash: value.hash };
+      }
     }
     if (head.sequence < requiredSequence) throw Error("PERSONAL_CHECKPOINT_RECOVERY_GAP");
     this.commits = commits; this.head = head; this.needsScan = false;
@@ -169,11 +180,14 @@ export class PersonalJournal {
     }
     await this.checkpoint(true);
   }
-  async afterCommit() {
+  // Retire only files below both recovery points. This background work
+  // never touches the working database or a newly appended journal record.
+  private cleanup: Promise<void> = Promise.resolve();
+  async afterCommit(deferCleanup = false) {
     if (this.head.sequence - (this.snapshots[0]?.value.cursor.sequence ?? 0) < 100) return;
-    try { await this.checkpoint(); } catch { /* The verified journal already saved the answer. Retry a checkpoint on a later commit. */ }
+    try { await this.checkpoint(false, deferCleanup); } catch { /* The verified journal already saved the answer. Retry a checkpoint on a later commit. */ }
   }
-  private async checkpoint(verify = false) {
+  private async checkpoint(verify = false, deferCleanup = false) {
     const id = this.files.uuid(), name = `checkpoint-${stamp(this.head.sequence)}-${id}.json`;
     const database = await this.files.saveDatabase(`state-${stamp(this.head.sequence)}-${id}.sqlite`);
     if (verify && !(await this.files.verifyDatabase(database))) throw Error("ROLLBACK_BACKUP_DAMAGED");
@@ -183,18 +197,28 @@ export class PersonalJournal {
     // Two small DB checkpoints permit recovery if the newest one is damaged.
     // Both reference the same media files; no media copy is made here.
     const obsolete = this.snapshots.splice(2);
-    await this.files.remove("snapshots", obsolete.flatMap(s => [s.name, s.value.database.name]));
     const oldest = this.snapshots.at(-1)!.value.cursor.sequence;
+    this.commits = this.commits.filter(c => c.sequence > oldest);
+    const retired = obsolete.flatMap(s => [s.name, s.value.database.name]);
+    // Serialise sweeps with each other, not with the next answer. A failed
+    // sweep leaves redundant history for a later pass. Both checkpoints stay.
+    const sweep = this.cleanup.then(() => this.retire(retired, oldest));
+    this.cleanup = sweep.catch(() => {});
+    if (!deferCleanup) await sweep;
+  }
+  private async retire(retired: string[], oldest: number) {
+    await this.files.remove("snapshots", retired);
     const retiredNames: string[] = [];
     for (const oldName of await this.files.list("commits")) {
       const match = oldName.match(/^commit-(\d{12})-[a-f0-9]{64}\.json$/);
       if (!match || Number(match[1]) > oldest) continue;
       const old = await this.files.readJson("commits", oldName) as LibraryCommit;
-      if (old.library_id !== this.head.library_id || !blobValid(old.changes)) throw Error("PERSONAL_JOURNAL_DAMAGED_OR_FORKED");
+      if (old.library_id !== this.head.library_id || old.sequence !== Number(match[1]) ||
+          !blobValid(old.changes) || !old.changes.name.startsWith("change-" + match[1] + "-") ||
+          !old.changes.name.endsWith(".bin")) throw Error("PERSONAL_JOURNAL_DAMAGED_OR_FORKED");
       retiredNames.push(oldName, old.changes.name);
     }
     await this.files.remove("commits", retiredNames);
-    this.commits = this.commits.filter(c => c.sequence > oldest);
   }
 }
 
@@ -204,13 +228,16 @@ export class PersonalJournal {
  * idempotency receipt, so retrying cannot grade the card twice. */
 export class JournaledDriver implements SqlDriver {
   private session: ChangeSession | undefined;
-  constructor(private db: ChangeDatabase, private journal: PersonalJournal) {}
+  private maintenance: Promise<void> = Promise.resolve();
+  constructor(private db: ChangeDatabase, private journal: PersonalJournal, private deferRotation=false) {}
   async protectSchedule() {
     if (this.session) throw Error("ROLLBACK_BUSY");
+    await this.maintenance;
     await this.journal.protectSchedule();
   }
   async execAsync(sql: string) {
     if (sql.trim() === "BEGIN IMMEDIATE") {
+      await this.maintenance;
       await this.journal.catchUp();
       await this.db.execAsync(sql);
       try { this.session = await this.db.createSession(); }
@@ -229,7 +256,12 @@ export class JournaledDriver implements SqlDriver {
         await this.db.setCursor(cursor);
       }
       await this.db.execAsync(sql);
-      if (bytes.length) await this.journal.afterCommit();
+      // Both copies of the change are durable now. Let the caller render
+      // immediately, but never overlap the snapshot with a new transaction.
+      if(bytes.length) {
+        this.maintenance=this.journal.afterCommit(this.deferRotation);
+        if(!this.deferRotation)await this.maintenance;
+      }
       return;
     }
     if (sql.trim() === "ROLLBACK") {
