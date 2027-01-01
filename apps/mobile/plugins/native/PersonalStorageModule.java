@@ -80,7 +80,7 @@ public final class PersonalStorageModule extends ReactContextBaseJavaModule {
     @ReactMethod public void recordTiming(String operation, double milliseconds) {
         // JavaScript reports complete operations, including queue/pending-store
         // time. This does not touch storage or alter the active native step.
-        if (!operation.matches("media_lookup|media_read|media_prime|review_write|study_save|study_next|study_total") ||
+        if (!operation.matches("media_lookup|media_read|media_prime|review_write|study_save|study_next|study_total|library_open|deck_list") ||
             !Double.isFinite(milliseconds) || milliseconds < 0 || milliseconds > 3600000) return;
         recordDuration(operation, (long) Math.ceil(milliseconds));
     }
@@ -228,6 +228,30 @@ public final class PersonalStorageModule extends ReactContextBaseJavaModule {
             } catch(Exception error) {
                 promise.reject("PERSONAL_IMAGE_LIMIT","Image could not be fitted to the card size");
             } finally { if(original!=null) original.recycle(); }
+        });
+    }
+
+    // Read small immutable journal headers directly. No temporary disk copy
+    // or durable flush is needed for bytes we only parse and validate.
+    @ReactMethod public void readMetadata(String value, Promise promise) {
+        mediaReads.execute(() -> {
+            long since = SystemClock.elapsedRealtime();
+            try {
+                Uri uri = checked(value);
+                if (!"content".equals(uri.getScheme())) throw new SecurityException();
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                try (InputStream stream = input(uri)) {
+                    byte[] buffer = new byte[8192];
+                    int n;
+                    while ((n = stream.read(buffer)) != -1) {
+                        if (bytes.size() + n > 2 * 1024 * 1024) throw new IllegalArgumentException();
+                        bytes.write(buffer,0,n);
+                    }
+                }
+                promise.resolve(bytes.toString("UTF-8"));
+            } catch (Exception e) {
+                promise.reject("PERSONAL_STORAGE_UNAVAILABLE", "Could not read Personal metadata");
+            } finally { recordDuration("metadata_read",SystemClock.elapsedRealtime()-since); }
         });
     }
 

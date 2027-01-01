@@ -13,6 +13,7 @@ import { JournaledDriver, PersonalJournal, type ChangeDatabase, type LibraryFile
 type Digest = { sha256: string; bytes: number };
 type NativeStorage = {
   list(uri: string, kind: Kind): Promise<DirectoryEntry[]>;
+  readMetadata(uri: string): Promise<string>;
   hash(uri: string): Promise<Digest>;
   copy(from: string, to: string): Promise<Digest>;
   readCopy(from: string, to: string): Promise<Digest>;
@@ -180,12 +181,7 @@ class AndroidLibraryFiles implements LibraryFiles {
     try { await this.putFile(kind, name, file); } finally { file.delete(); }
   }
   private async json(kind: Kind, name: string) {
-    const file = this.temporary(".json");
-    try {
-      const info = await native().copy(await this.uri(kind, name), file.uri);
-      if (info.bytes > 2 * 1024 * 1024) throw Error("PERSONAL_METADATA_TOO_LARGE");
-      return JSON.parse(await file.text()) as unknown;
-    } finally { if (file.exists) file.delete(); }
+    return JSON.parse(await native().readMetadata(await this.uri(kind,name))) as unknown;
   }
   async header() { return (await this.map("root")).has("library.json") ? await this.json("root", "library.json") as LibraryHeader : null; }
   async createHeader(header: LibraryHeader) { await this.putText("root", "library.json", JSON.stringify(header)); }
@@ -196,11 +192,18 @@ class AndroidLibraryFiles implements LibraryFiles {
     const file = this.temporary(".bin"); file.create(); file.write(bytes);
     try { return await this.putFile("commits", name, file); } finally { file.delete(); }
   }
+  // Replaying a change still verifies the actual bytes it applies.
+  // During the integrity scan we only need the size and digest.
+  async verifyChanges(blob:LibraryBlob) {
+    if(blob.bytes>16*1024*1024)throw Error("PERSONAL_CHANGESET_TOO_LARGE");
+    if(!same(await native().hash(await this.uri("commits",blob.name)),blob))
+      throw Error("PERSONAL_FILE_HASH_MISMATCH");
+  }
   async readChanges(blob: LibraryBlob) {
     if (blob.bytes > 16 * 1024 * 1024) throw Error("PERSONAL_CHANGESET_TOO_LARGE");
     const file = this.temporary(".bin");
     try {
-      if (!same(await native().copy(await this.uri("commits", blob.name), file.uri), blob)) throw Error("PERSONAL_FILE_HASH_MISMATCH");
+      if (!same(await native().readCopy(await this.uri("commits", blob.name), file.uri), blob)) throw Error("PERSONAL_FILE_HASH_MISMATCH");
       return await file.bytes();
     } finally { if (file.exists) file.delete(); }
   }
@@ -296,6 +299,7 @@ class AndroidLibraryFiles implements LibraryFiles {
 }
 
 async function prepare(folder: string, progress?: StorageProgress) {
+  const started=performance.now();
   progress?.("opening");
   await initializeLocalSchema(raw);
   const files = new AndroidLibraryFiles(folder, progress);
@@ -303,11 +307,13 @@ async function prepare(folder: string, progress?: StorageProgress) {
     await files.initialize();
     const journal = new PersonalJournal(raw, files);
     await journal.open();
-    await files.primeMediaIndex();
+    // The index is optional. A first real lookup will share this work.
+    void files.primeMediaIndex().catch(()=>{});
     // Update this device's grant after restore; it is never a media identity.
     await raw.runAsync("INSERT OR REPLACE INTO _library_private(key,value) VALUES('tree_uri',?)", folder);
     selection.create({ overwrite: true }); selection.write(JSON.stringify({ version: 1, folder }));
-    ready = { driver: new JournaledDriver(raw, journal), media: files.media(), folder };
+    ready = { driver: new JournaledDriver(raw, journal, true), media: files.media(), folder };
+    recordPersonalTiming("library_open",performance.now()-started);
     return true;
   } catch (error) { await files.close(); throw error; }
 }
@@ -315,9 +321,13 @@ export async function preparePersonalStorage(progress?: StorageProgress): Promis
   if (ready) return true;
   if (preparing) return preparing;
   if (!selection.exists) return false;
-  const saved = JSON.parse(await selection.text()) as { version: number; folder: string };
-  if (saved.version !== 1 || typeof saved.folder !== "string") throw Error("PERSONAL_FOLDER_UNAVAILABLE");
-  preparing = prepare(saved.folder, progress);
+  // Install the shared promise before the first await. Two startup screens
+  // must never initialise or replay the same SQLite connection concurrently.
+  preparing = (async () => {
+    const saved = JSON.parse(await selection.text()) as { version: number; folder: string };
+    if (saved.version !== 1 || typeof saved.folder !== "string") throw Error("PERSONAL_FOLDER_UNAVAILABLE");
+    return prepare(saved.folder, progress);
+  })();
   try { return await preparing; } finally { preparing = undefined; }
 }
 export async function choosePersonalStorage(progress?: StorageProgress): Promise<boolean> {

@@ -33,6 +33,7 @@ export class PersonalClient extends AuthenticatedClient {
     const started = performance.now();
     const result = await this.collection.request(path, intent, options?.upload ? { bytes: options.upload, mime: options.uploadMime || "application/zip" } : undefined);
     if (result !== undefined && !validate(result)) throw new ProductApiFailure("INVALID_RESPONSE", Boolean(intent));
+    if (!intent && path.split("?")[0] === "/decks") recordPersonalTiming("deck_list", performance.now() - started);
     if (intent && path.split("?")[0] === "/reviews") recordPersonalTiming("review_write", performance.now() - started);
     return result as T;
   }
