@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-const checks = ["sense", "part_of_speech", "expression", "translation", "example", "evidence", "clues", "register", "details"];
+const checks = ["sense", "part_of_speech", "expression", "translation", "example", "evidence", "clues", "register", "details", "pronunciation"];
 const rawResponse = (value: unknown) => Response.json({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(value) }] }] });
 export function syntheticPersonalProvider(review: "approved" | "revise" = "approved") {
   const calls: Record<string, any>[] = [];
